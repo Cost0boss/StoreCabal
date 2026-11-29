@@ -3,7 +3,7 @@ import { Boxes, Lock, BadgeCheck, RefreshCw, PackagePlus, SlidersHorizontal, Lis
 import { api } from '../../services/api.js';
 import { Badge, Button, Card, Confirm, Empty, ErrorBox, Field, QtyInput, Spinner, Stat, useAsync, useToast } from '../../components/ui.jsx';
 import { fmtGame, fmtNum, fmtUnit } from '../../utils/format.js';
-import { EX_OPTIONS, PLUS_OPTIONS, buildVariant } from '../../utils/variant.js';
+import { EX_OPTIONS, PLUS_OPTIONS, SLOT_OPTIONS, buildVariant } from '../../utils/variant.js';
 
 const chip = (on) => `rounded-lg border px-2.5 py-1 text-xs transition active:scale-95 ${on
   ? 'border-arcane-400/70 bg-arcane-600/25 text-arcane-400 font-semibold'
@@ -98,6 +98,7 @@ function ManageUserStock({ onChanged }) {
   const [itemId, setItemId] = useState('');
   const [ex, setEx] = useState('');
   const [plus, setPlus] = useState('');
+  const [slot, setSlot] = useState('');
   const [qty, setQty] = useState(1);
   const [enqueue, setEnqueue] = useState(false);
   const [busyAdd, setBusyAdd] = useState(false);
@@ -135,7 +136,7 @@ function ManageUserStock({ onChanged }) {
 
   const selItem = activeItems.find((i) => i.item_id === itemId);
   const unit = fmtUnit(selItem?.unit);
-  const note = selItem?.has_custom_option ? buildVariant(ex, plus) : '';
+  const note = selItem?.has_custom_option ? buildVariant(ex, plus, slot) : '';
 
   const addForUser = async (e) => {
     e.preventDefault();
@@ -153,6 +154,7 @@ function ManageUserStock({ onChanged }) {
       setQty(1);
       setEx('');
       setPlus('');
+      setSlot('');
       stockReq.reload();
       onChanged?.();
     } catch (x) {
@@ -204,7 +206,7 @@ function ManageUserStock({ onChanged }) {
           </Field>
 
           <Field label="เลือกไอเทม">
-            <select value={itemId} onChange={(e) => { setItemId(e.target.value); setEx(''); setPlus(''); }} required>
+            <select value={itemId} onChange={(e) => { setItemId(e.target.value); setEx(''); setPlus(''); setSlot(''); }} required>
               {activeItems.map((i) => (
                 <option key={i.item_id} value={i.item_id}>{i.item_name} ({fmtUnit(i.unit)})</option>
               ))}
@@ -228,6 +230,15 @@ function ManageUserStock({ onChanged }) {
                   <button type="button" onClick={() => setPlus('')} className={chip(plus === '')}>ไม่มี</button>
                   {PLUS_OPTIONS.map((n) => (
                     <button key={n} type="button" onClick={() => setPlus(String(n))} className={chip(plus === String(n))}>+{n}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400 mb-1">จำนวนรู (ถ้ามี)</div>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => setSlot('')} className={chip(slot === '')}>ไม่มี</button>
+                  {SLOT_OPTIONS.map((n) => (
+                    <button key={n} type="button" onClick={() => setSlot(String(n))} className={chip(slot === String(n))}>{n} รู</button>
                   ))}
                 </div>
               </div>

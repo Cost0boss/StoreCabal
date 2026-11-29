@@ -3,7 +3,7 @@ import { PackagePlus, CheckCircle2, ListPlus, RotateCcw, Warehouse } from 'lucid
 import { api } from '../../services/api.js';
 import { Button, Card, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import FlowSteps from '../../components/FlowSteps.jsx';
-import { EX_OPTIONS, PLUS_OPTIONS, buildVariant, norm } from '../../utils/variant.js';
+import { EX_OPTIONS, PLUS_OPTIONS, SLOT_OPTIONS, buildVariant, norm } from '../../utils/variant.js';
 import { fmtUnit } from '../../utils/format.js';
 
 const chip = (on) => `rounded-lg border px-3 py-1.5 text-sm transition active:scale-95 ${on
@@ -30,6 +30,7 @@ export default function AddStock({ goTo }) {
   const [itemId, setItemId] = useState('');
   const [ex, setEx] = useState('');
   const [plus, setPlus] = useState('');
+  const [slot, setSlot] = useState('');
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // last successful add → success panel
@@ -41,14 +42,14 @@ export default function AddStock({ goTo }) {
   }, [items]);
   const item = (items || []).find((i) => i.item_id === itemId);
   const unit = fmtUnit(item?.unit);
-  const note = item?.has_custom_option ? buildVariant(ex, plus) : '';
+  const note = item?.has_custom_option ? buildVariant(ex, plus, slot) : '';
   const label = item ? `${item.item_name}${note ? ` ${note}` : ''}` : '';
   const count = Math.max(1, Math.floor(Number(qty)) || 1);
 
   if (loading && !items) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
-  const pick = (id) => { setItemId(id); setEx(''); setPlus(''); setDone(null); };
+  const pick = (id) => { setItemId(id); setEx(''); setPlus(''); setSlot(''); setDone(null); };
   const submit = async () => {
     setBusy(true);
     try {
@@ -106,6 +107,13 @@ export default function AddStock({ goTo }) {
                     <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
                       <button type="button" onClick={() => setPlus('')} className={`${chip(plus === '')} col-span-2 sm:col-span-1`}>ไม่มี</button>
                       {PLUS_OPTIONS.map((n) => <button key={n} type="button" onClick={() => setPlus(String(n))} className={`${chip(plus === String(n))} !px-0 tabular-nums`}>+{n}</button>)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400 mb-1.5">จำนวนรู</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => setSlot('')} className={chip(slot === '')}>ไม่มี</button>
+                      {SLOT_OPTIONS.map((n) => <button key={n} type="button" onClick={() => setSlot(String(n))} className={chip(slot === String(n))}>{n} รู</button>)}
                     </div>
                   </div>
                 </div>

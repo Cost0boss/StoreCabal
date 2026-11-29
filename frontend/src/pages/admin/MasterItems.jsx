@@ -133,7 +133,7 @@ export default function MasterItems() {
           />
           <label className="flex items-center gap-2 !mb-0 cursor-pointer text-sm text-slate-300">
             <input type="checkbox" className="!w-4" checked={form.has_custom_option} onChange={(e) => setForm({ ...form, has_custom_option: e.target.checked })} />
-            มีรุ่น/ออปชั่นเสริม (เช่น EX, +12) · ถ้าไม่มีไม่ต้องติ๊ก
+            มีรุ่น/ออปชั่นเสริม (เช่น EX, +12, 1-3 รู) · ถ้าไม่มีไม่ต้องติ๊ก
           </label>
           <div className="flex gap-2">
             {isEdit && <Button type="button" variant="ghost" onClick={reset} className="flex-1">ยกเลิก</Button>}
