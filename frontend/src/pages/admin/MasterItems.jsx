@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Plus, Power, Pencil, Save, X } from 'lucide-react';
+import { Plus, Power, Pencil, Save, X, Trash2 } from 'lucide-react';
 import { api } from '../../services/api.js';
-import { Button, Card, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
+import { Button, Card, Confirm, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import ImagePicker from '../../components/ImagePicker.jsx';
 import ItemVisual from '../../components/ItemVisual.jsx';
 import { fmtPrice, fmtUnit } from '../../utils/format.js';
@@ -13,6 +13,9 @@ export default function MasterItems() {
   const { data, error, loading, reload } = useAsync(() => api.masterItems(true), []);
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
+  const [delTarget, setDelTarget] = useState(null);
+  const [busyDel, setBusyDel] = useState(false);
+
   if (loading && !data) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
@@ -57,6 +60,18 @@ export default function MasterItems() {
     try { await api.itemToggle(it.item_id, !it.is_active); reload(); } catch (x) { toast(x.message, 'err'); }
   };
 
+  const confirmDelete = async () => {
+    if (!delTarget) return;
+    setBusyDel(true);
+    try {
+      await api.itemDelete(delTarget.item_id);
+      toast(`ลบไอเทม "${delTarget.item_name}" แล้ว`);
+      if (form.item_id === delTarget.item_id) reset();
+      setDelTarget(null);
+      reload();
+    } catch (x) { toast(x.message, 'err'); } finally { setBusyDel(false); }
+  };
+
   return (
     <div className="grid lg:grid-cols-[360px_1fr] gap-4 items-start">
       <Card
@@ -96,7 +111,7 @@ export default function MasterItems() {
 
       <Card title={`ไอเทมทั้งหมด (${data.length})`}>
         <div className="overflow-x-auto -mx-4">
-          <table className="w-full min-w-[660px]">
+          <table className="w-full min-w-[700px]">
             <thead><tr><th className="th">ไอเทม</th><th className="th">หมวด</th><th className="th">หน่วย</th><th className="th text-right">ราคาเบื้องต้น</th><th className="th">ประเภท</th><th className="th" /></tr></thead>
             <tbody>
               {data.map((i) => (
@@ -115,14 +130,15 @@ export default function MasterItems() {
                   <td className="td text-right text-xs font-semibold tabular-nums">
                     {Number(i.base_price) > 0 ? <span className="text-gold-400">฿{fmtPrice(i.base_price)}</span> : <span className="text-slate-500">สอบถาม</span>}
                   </td>
-                  <td className="td text-xs">
-                    <button onClick={() => toggleVariants(i)} title="คลิกเพื่อสลับ" className={`rounded-full border px-2 py-0.5 transition active:scale-95 ${i.has_custom_option ? 'border-gold-500/40 text-gold-400 bg-gold-500/10' : 'border-ink-600 text-slate-400 hover:text-slate-200'}`}>
+                  <td className="td text-xs whitespace-nowrap">
+                    <button onClick={() => toggleVariants(i)} title="คลิกเพื่อสลับ" className={`rounded-full border px-2.5 py-0.5 whitespace-nowrap transition active:scale-95 ${i.has_custom_option ? 'border-gold-500/40 text-gold-400 bg-gold-500/10' : 'border-ink-600 text-slate-400 hover:text-slate-200'}`}>
                       {i.has_custom_option ? 'แยกรุ่น' : 'ทั่วไป'}
                     </button>
                   </td>
                   <td className="td text-right whitespace-nowrap space-x-1.5">
                     <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => startEdit(i)}><Pencil size={13} />แก้ไข / รูป</Button>
-                    <Button variant={i.is_active ? 'danger' : 'ghost'} className="!px-2.5 !py-1 text-xs" onClick={() => toggle(i)}><Power size={13} />{i.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</Button>
+                    <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => toggle(i)}><Power size={13} />{i.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</Button>
+                    <Button variant="danger" className="!px-2.5 !py-1 text-xs" onClick={() => setDelTarget(i)} title="ลบไอเทม"><Trash2 size={13} />ลบ</Button>
                   </td>
                 </tr>
               ))}
@@ -130,6 +146,17 @@ export default function MasterItems() {
           </table>
         </div>
       </Card>
+
+      <Confirm
+        open={!!delTarget}
+        danger
+        loading={busyDel}
+        title="ลบไอเทม"
+        confirmLabel="ยืนยันลบ"
+        onCancel={() => setDelTarget(null)}
+        onConfirm={confirmDelete}
+        body={delTarget && <>ต้องการลบไอเทม <b className="text-slate-200">{delTarget.item_name}</b> ออกจากรายการใช่ไหม? *(จะลบไม่ได้หากยังมีสต็อกค้างอยู่ในคลัง/รอขาย/ติดจอง)*</>}
+      />
     </div>
   );
 }

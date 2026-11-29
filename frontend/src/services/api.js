@@ -96,6 +96,7 @@ export const api = {
   orderUpdate: (stock_uids, to) => call('order_update', { stock_uids, to }).then(bust('variants', 'public_catalog')),
   itemUpsert: (data) => call('item_upsert', data).then(bust('items', 'public_catalog')),
   itemToggle: (item_id, is_active) => call('item_toggle', { item_id, is_active }).then(bust('items', 'public_catalog')),
+  itemDelete: (item_id) => call('item_delete', { item_id }).then(bust('items', 'public_catalog')),
   mediaList: () => call('media_list'),
   mediaUpsert: (data) => call('media_upsert', data).then(bust('public_catalog')),
   mediaDelete: (media_id) => call('media_delete', { media_id }).then(bust('public_catalog')),

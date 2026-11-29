@@ -460,6 +460,7 @@ var Router = {
       order_update:             [Service.orderUpdate, ['admin'], true],
       item_upsert:              [Service.itemUpsert, ['admin'], true],
       item_toggle:              [Service.itemToggle, ['admin'], true],
+      item_delete:              [Service.itemDelete, ['admin'], true],
       media_list:               [Service.mediaList, ['admin'], false],
       media_upsert:             [Service.mediaUpsert, ['admin'], true],
       media_delete:             [Service.mediaDelete, ['admin'], true],
@@ -1144,6 +1145,16 @@ var Service = {
     it.is_active = !!p.is_active;
     Db.writeRow('Master_Items', it._row, it);
     return stripRow_(it);
+  },
+  itemDelete: function (p) {
+    var it = Db.all('Master_Items').filter(function (i) { return i.item_id === p.item_id; })[0];
+    if (!it) throw ApiError_('ไม่พบไอเทม', 'NOT_FOUND');
+    var live = Db.all('Stock_Items').some(function (s) {
+      return s.item_id === it.item_id && (s.status === STATUS.STOCKED || s.status === STATUS.AVAILABLE || s.status === STATUS.RESERVED);
+    });
+    if (live) throw ApiError_('ยังมีสต็อกของไอเทมนี้อยู่ (ในคลัง/รอขาย/ติดจอง) กรุณาถอนหรือปิดงานก่อนลบ', 'CONFLICT');
+    Db.deleteRow('Master_Items', it._row);
+    return { deleted: p.item_id };
   },
 
   /* ---------- admin: storefront media & settings ---------- */

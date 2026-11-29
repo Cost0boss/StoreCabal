@@ -395,6 +395,7 @@ const ROUTES = {
   order_update:             [orderUpdateHandler, ['admin']],
   item_upsert:              [itemUpsertHandler, ['admin']],
   item_toggle:              [itemToggleHandler, ['admin']],
+  item_delete:              [itemDeleteHandler, ['admin']],
   media_list:               [mediaListHandler, ['admin']],
   media_upsert:             [mediaUpsertHandler, ['admin']],
   media_delete:             [mediaDeleteHandler, ['admin']],
@@ -1245,6 +1246,20 @@ async function itemToggleHandler(p, _actor, env) {
   if (!it) throw new ApiError('ไม่พบไอเทม', 'NOT_FOUND');
   await env.DB.prepare('UPDATE master_items SET is_active = ? WHERE item_id = ?').bind(p.is_active ? 1 : 0, id).run();
   return formatItem(await env.DB.prepare('SELECT * FROM master_items WHERE item_id = ?').bind(id).first());
+}
+
+async function itemDeleteHandler(p, _actor, env) {
+  const id = str(p.item_id);
+  const it = await env.DB.prepare('SELECT * FROM master_items WHERE item_id = ?').bind(id).first();
+  if (!it) throw new ApiError('ไม่พบไอเทม', 'NOT_FOUND');
+  const live = await env.DB.prepare(
+    "SELECT 1 FROM stock_items WHERE item_id = ? AND status IN ('STOCKED', 'AVAILABLE', 'RESERVED') LIMIT 1"
+  )
+    .bind(id)
+    .first();
+  if (live) throw new ApiError('ยังมีสต็อกของไอเทมนี้อยู่ (ในคลัง/รอขาย/ติดจอง) กรุณาถอนหรือปิดงานก่อนลบ', 'CONFLICT');
+  await env.DB.prepare('DELETE FROM master_items WHERE item_id = ?').bind(id).run();
+  return { deleted: id };
 }
 
 async function mediaListHandler(_p, _actor, env) {

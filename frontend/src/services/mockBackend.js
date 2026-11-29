@@ -548,6 +548,14 @@ const H = {
     const it = db.items.find((i) => i.item_id === p.item_id); if (!it) throw new E('ไม่พบไอเทม', 'NOT_FOUND');
     it.is_active = !!p.is_active; return it;
   },
+  item_delete(db, p) {
+    const idx = db.items.findIndex((i) => i.item_id === p.item_id);
+    if (idx < 0) throw new E('ไม่พบไอเทม', 'NOT_FOUND');
+    const live = db.stock.some((s) => s.item_id === p.item_id && ['STOCKED', 'AVAILABLE', 'RESERVED'].includes(s.status));
+    if (live) throw new E('ยังมีสต็อกของไอเทมนี้อยู่ (ในคลัง/รอขาย/ติดจอง) กรุณาถอนหรือปิดงานก่อนลบ', 'CONFLICT');
+    db.items.splice(idx, 1);
+    return { deleted: p.item_id };
+  },
   media_list(db) {
     return [...(db.media || [])].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (a.created_at < b.created_at ? 1 : -1));
   },
