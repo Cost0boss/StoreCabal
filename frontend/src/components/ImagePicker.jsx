@@ -67,8 +67,8 @@ export default function ImagePicker({
       </div>
 
       {value && (
-        <div className={`relative overflow-hidden rounded-xl border border-ink-600 bg-ink-900 ${aspectClass}`}>
-          <img src={value} alt="ตัวอย่างรูป" className="h-full w-full object-cover" />
+        <div className={`relative overflow-hidden rounded-xl border border-ink-600 bg-ink-950 flex items-center justify-center ${aspectClass}`}>
+          <img src={value} alt="ตัวอย่างรูป" className="max-h-full max-w-full object-contain p-2 pb-9" />
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 via-black/40 to-transparent px-2.5 py-2">
             <span className="text-[11px] text-slate-300 truncate">
               {value.startsWith('data:') ? `รูปที่อัปโหลด (~${Math.round((value.length * 3) / 4 / 1024)} KB)` : 'รูปจากลิงก์ URL'}

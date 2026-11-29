@@ -1,6 +1,7 @@
 /**
- * Client-side image compression for uploads (keeps localStorage & Google Apps Script payloads compact).
- * Converts any chosen image file into a WebP/JPEG data URL resized to fit maxDim.
+ * Client-side image preparation for uploads.
+ * Small game icons (<= 256px and <= 80KB) are kept lossless so pixel/icon edges stay razor-sharp.
+ * Larger screenshots/banners are resized & compressed to WebP/JPEG.
  */
 export async function compressImage(file, { maxDim = 960, quality = 0.8, maxChars = 0 } = {}) {
   if (!file || !file.type?.startsWith('image/')) {
@@ -11,6 +12,16 @@ export async function compressImage(file, { maxDim = 960, quality = 0.8, maxChar
   }
 
   const bitmap = await loadBitmap(file);
+
+  // Keep small icons (e.g., 32x64, 64x64, 128x128 game item icons) lossless & sharp
+  if (Math.max(bitmap.width, bitmap.height) <= 256 && file.size <= 80 * 1024 && maxChars === 0) {
+    const rawDataUrl = await readAsDataUrl(file);
+    const w = bitmap.width;
+    const h = bitmap.height;
+    if (bitmap.close) bitmap.close();
+    return { dataUrl: rawDataUrl, width: w, height: h, approxKb: Math.max(1, Math.round(file.size / 1024)) };
+  }
+
   const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
   let w = Math.max(1, Math.round(bitmap.width * scale));
   let h = Math.max(1, Math.round(bitmap.height * scale));
@@ -27,7 +38,6 @@ export async function compressImage(file, { maxDim = 960, quality = 0.8, maxChar
     return canvas.toDataURL(mime, q);
   };
 
-  // Prefer webp (smaller), fallback to jpeg if browser does not support webp encoding
   let mime = 'image/webp';
   let dataUrl = encode(w, h, quality, mime);
   if (!dataUrl.startsWith('data:image/webp')) {
@@ -35,7 +45,6 @@ export async function compressImage(file, { maxDim = 960, quality = 0.8, maxChar
     dataUrl = encode(w, h, quality, mime);
   }
 
-  // Optional hard cap (e.g. when fitting into a sheet cell fallback)
   if (maxChars > 0) {
     let q = quality;
     while (dataUrl.length > maxChars && q > 0.35) {
@@ -51,6 +60,15 @@ export async function compressImage(file, { maxDim = 960, quality = 0.8, maxChar
 
   if (bitmap.close) bitmap.close();
   return { dataUrl, width: w, height: h, approxKb: Math.round((dataUrl.length * 3) / 4 / 1024) };
+}
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
+    r.readAsDataURL(file);
+  });
 }
 
 function loadBitmap(file) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Coins, Gem, Bike, Swords, Package } from 'lucide-react';
 
 const CATEGORY_THEME = {
@@ -59,25 +59,75 @@ function matchNamedIcon(name) {
 }
 
 /**
- * Displays an item's uploaded image when available, or a matched in-game icon (RW3 / Blue / Gem / Alz)
- * and CABAL Revolution themed artwork fallback so cards always look vivid.
+ * Displays an item's uploaded image when available (framing small game icons cleanly instead of stretching),
+ * or falls back to matched in-game icons / CABAL Revolution artwork.
  */
 export default function ItemVisual({ src, name = '', category = '', size = 'md', className = '' }) {
   const [failed, setFailed] = useState(false);
+  const [isSmallIcon, setIsSmallIcon] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+    setIsSmallIcon(false);
+  }, [src]);
+
   const theme = CATEGORY_THEME[category] || DEFAULT_THEME;
   const Icon = theme.Icon;
   const showImg = !!src && !failed;
 
   if (showImg) {
+    const onLoad = (e) => {
+      const img = e.currentTarget;
+      const maxSide = Math.max(img.naturalWidth || 0, img.naturalHeight || 0);
+      setIsSmallIcon(maxSide > 0 && maxSide <= 240);
+    };
+
+    if (size === 'sm') {
+      return (
+        <div className={`relative overflow-hidden bg-ink-950 flex items-center justify-center ${className}`}>
+          <img
+            src={src}
+            alt={name || 'รูปสินค้า'}
+            loading="lazy"
+            onLoad={onLoad}
+            onError={() => setFailed(true)}
+            className="max-h-full max-w-full object-contain p-0.5"
+          />
+        </div>
+      );
+    }
+
     return (
-      <div className={`relative overflow-hidden bg-ink-900 ${className}`}>
-        <img
-          src={src}
-          alt={name || 'รูปสินค้า'}
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-        />
+      <div className={`relative overflow-hidden bg-gradient-to-br ${theme.bg} flex items-center justify-center ${className}`}>
+        {isSmallIcon && theme.art && (
+          <>
+            <img src={theme.art} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-20" />
+            <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink-950/90 via-ink-900/55 to-ink-950/55" />
+          </>
+        )}
+        <div aria-hidden className={`absolute h-24 w-24 rounded-full blur-2xl ${theme.glow}`} />
+
+        {isSmallIcon ? (
+          <div className={`relative rounded-xl border border-bone/20 bg-[#0e1420]/95 shadow-lg transition duration-500 group-hover:scale-105 ${size === 'lg' ? 'p-4' : 'p-3'}`}>
+            <img
+              src={src}
+              alt={name || 'รูปสินค้า'}
+              loading="lazy"
+              onLoad={onLoad}
+              onError={() => setFailed(true)}
+              className={`object-contain ${size === 'lg' ? 'max-h-28 max-w-44' : 'max-h-20 max-w-32'}`}
+            />
+          </div>
+        ) : (
+          <img
+            src={src}
+            alt={name || 'รูปสินค้า'}
+            loading="lazy"
+            onLoad={onLoad}
+            onError={() => setFailed(true)}
+            className="relative max-h-full max-w-full object-contain p-2 transition duration-500 group-hover:scale-[1.03]"
+          />
+        )}
       </div>
     );
   }
