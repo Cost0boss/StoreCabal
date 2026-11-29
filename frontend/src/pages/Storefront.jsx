@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  LogIn, RefreshCw, Search, Maximize2, X, Copy, Check, MessageCircle, ArrowLeft,
+  RefreshCw, Search, Maximize2, X, Copy, Check, MessageCircle, ArrowLeft,
   ShieldCheck, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { api, IS_MOCK } from '../services/api.js';
@@ -29,7 +29,7 @@ function ContactChip({ label, value, tone }) {
   );
 }
 
-export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = false }) {
+export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
   const { data, error, loading, reload } = useAsync(() => api.publicCatalog(true), []);
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('ALL');
@@ -116,13 +116,9 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
             <Button variant="ghost" onClick={reload} loading={loading} className="!px-3 !py-1.5 text-xs">
               <RefreshCw size={14} /><span className="hidden sm:inline">รีเฟรช</span>
             </Button>
-            {isLoggedIn ? (
+            {isLoggedIn && (
               <Button variant="gold" onClick={onBackToPortal} className="!px-3.5 !py-1.5 text-xs">
                 <ArrowLeft size={14} />กลับหลังบ้าน
-              </Button>
-            ) : (
-              <Button variant="primary" onClick={onLoginClick} className="!px-3.5 !py-1.5 text-xs">
-                <LogIn size={14} />เข้าสู่ระบบ
               </Button>
             )}
           </div>

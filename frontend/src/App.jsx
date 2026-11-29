@@ -37,25 +37,59 @@ const ADMIN_TABS = [
   { key: 'me', label: 'บัญชี', icon: UserCircle, view: Account }
 ];
 
+function isLoginRoute() {
+  const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  const q = new URLSearchParams(window.location.search);
+  return hash === 'login' || hash === 'admin' || q.has('login') || q.has('admin');
+}
+
+function clearLoginRoute() {
+  if (!isLoginRoute()) return;
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.searchParams.delete('login');
+  url.searchParams.delete('admin');
+  window.history.replaceState(null, '', url.pathname + url.search);
+}
+
 export default function App() {
   const { user, booting } = useAuth();
   const [tab, setTab] = useState(null);
   const [params, setParams] = useState(null); // e.g. { focus: 'I-4|ex 2 +12' } when jumping to a page with something pre-selected
-  const [showLogin, setShowLogin] = useState(false);
+  const [showLogin, setShowLogin] = useState(isLoginRoute);
   const [previewStore, setPreviewStore] = useState(false);
 
   useEffect(() => {
-    if (user) setShowLogin(false);
-    else setPreviewStore(false);
+    const syncRoute = () => setShowLogin(isLoginRoute());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      clearLoginRoute();
+      setShowLogin(false);
+    } else {
+      setPreviewStore(false);
+    }
   }, [user]);
+
+  const closeLogin = useCallback(() => {
+    clearLoginRoute();
+    setShowLogin(false);
+  }, []);
 
   const goTo = useCallback((key, p = null) => { setTab(key); setParams(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
 
   if (booting) return <Splash />;
   if (!user) {
     return showLogin
-      ? <Login onBack={() => setShowLogin(false)} />
-      : <Storefront onLoginClick={() => setShowLogin(true)} />;
+      ? <Login onBack={closeLogin} />
+      : <Storefront />;
   }
   if (previewStore) {
     return <Storefront isLoggedIn onBackToPortal={() => setPreviewStore(false)} />;
