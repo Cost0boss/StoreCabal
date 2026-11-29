@@ -9,6 +9,18 @@ export function defaultUnit(name) {
   if (/core/.test(n)) return 'ก้อน';
   return 'ชิ้น';
 }
+export const RANK_OPTIONS = ['Medium', 'High', 'Highest'];
+export const CATEGORY_PRESETS = ['Medium', 'High', 'Highest', 'Currency', 'Material', 'Vehicle', 'Equipment'];
+export const RANK_STYLE = {
+  Medium: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+  High: 'border-gold-500/45 bg-gold-500/15 text-gold-400',
+  Highest: 'border-arcane-400/50 bg-arcane-600/20 text-arcane-400'
+};
+export function sortCategories(list) {
+  const order = { Medium: 1, High: 2, Highest: 3 };
+  return [...list].sort((a, b) => (order[a] || 99) - (order[b] || 99) || a.localeCompare(b, 'th'));
+}
+
 export const fmtDate = (iso) => {
   if (!iso) return '-';
   const d = new Date(iso);

@@ -5,7 +5,7 @@ import {
 import { api, IS_MOCK } from '../services/api.js';
 import { Button, Empty, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../components/ui.jsx';
 import ItemVisual from '../components/ItemVisual.jsx';
-import { fmtGame, fmtNum, fmtPrice, fmtUnit } from '../utils/format.js';
+import { RANK_STYLE, fmtGame, fmtNum, fmtPrice, fmtUnit, sortCategories } from '../utils/format.js';
 
 function ContactChip({ label, value, tone }) {
   const toast = useToast();
@@ -44,7 +44,7 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
   const categories = useMemo(() => {
     const set = new Set();
     items.forEach((i) => { if (i.category) set.add(i.category); });
-    return ['ALL', ...set];
+    return ['ALL', ...sortCategories(set)];
   }, [items]);
 
   const filtered = useMemo(() => {
@@ -176,7 +176,7 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
                       <div className="relative aspect-[16/10] border-b border-ink-700 overflow-hidden">
                         <ItemVisual src={it.image_url} name={it.item_name} category={it.category} className="h-full w-full" />
                         <div className="absolute top-2.5 left-2.5">
-                          <span className="rounded-full bg-ink-950/80 backdrop-blur border border-ink-600 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                          <span className={`rounded-full bg-ink-950/85 backdrop-blur border px-2.5 py-0.5 text-[11px] font-semibold ${RANK_STYLE[it.category] || 'border-ink-600 text-slate-300'}`}>
                             {it.category || 'Item'}
                           </span>
                         </div>

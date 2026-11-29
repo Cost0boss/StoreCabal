@@ -4,7 +4,7 @@ import { api } from '../../services/api.js';
 import { Button, Card, Confirm, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import ImagePicker from '../../components/ImagePicker.jsx';
 import ItemVisual from '../../components/ItemVisual.jsx';
-import { fmtPrice, fmtUnit } from '../../utils/format.js';
+import { CATEGORY_PRESETS, RANK_OPTIONS, RANK_STYLE, fmtPrice, fmtUnit } from '../../utils/format.js';
 
 const blank = { item_id: '', item_name: '', category: '', unit: '', base_price: '', has_custom_option: false, image_url: '', description: '' };
 
@@ -81,8 +81,43 @@ export default function MasterItems() {
         <form onSubmit={save} className="space-y-3">
           <Field label="ชื่อไอเทม"><input value={form.item_name} onChange={(e) => setForm({ ...form, item_name: e.target.value })} required maxLength={100} /></Field>
           <div className="grid grid-cols-2 gap-2.5">
-            <Field label="หมวดหมู่"><input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={50} placeholder="เช่น Vehicle, Material" /></Field>
+            <Field label="หมวดหมู่ / Rank">
+              <input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={50} placeholder="Medium / High / Highest" />
+            </Field>
             <Field label="หน่วยเรียก" hint="เช่น M, ใบ, คัน, ชิ้น"><input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={30} placeholder="ชิ้น" /></Field>
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-slate-400">เลือก Rank / หมวดหมู่ด่วน</div>
+            <div className="flex flex-wrap gap-1.5">
+              {RANK_OPTIONS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setForm({ ...form, category: r })}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                    form.category === r
+                      ? `${RANK_STYLE[r]} ring-1 ring-current`
+                      : 'border-ink-600 bg-ink-900/60 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+              {CATEGORY_PRESETS.filter((c) => !RANK_OPTIONS.includes(c)).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setForm({ ...form, category: c })}
+                  className={`rounded-lg border px-2.5 py-1 text-xs transition active:scale-95 ${
+                    form.category === c
+                      ? 'border-arcane-400/60 bg-arcane-600/20 text-arcane-400 font-semibold'
+                      : 'border-ink-600 bg-ink-900/40 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
           </div>
           <Field label="ราคาเบื้องต้น (บาท / หน่วย)" hint="เว้นว่างหรือใส่ 0 = แสดงเป็น ทักสอบถามราคา">
             <input type="number" min="0" step="0.01" inputMode="decimal" value={form.base_price} onChange={(e) => setForm({ ...form, base_price: e.target.value })} placeholder="เช่น 15 หรือ 3500" />
@@ -125,7 +160,13 @@ export default function MasterItems() {
                       </div>
                     </div>
                   </td>
-                  <td className="td text-slate-400">{i.category}</td>
+                  <td className="td">
+                    {i.category ? (
+                      <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${RANK_STYLE[i.category] || 'border-ink-600 text-slate-400'}`}>
+                        {i.category}
+                      </span>
+                    ) : <span className="text-slate-600">-</span>}
+                  </td>
                   <td className="td text-xs text-slate-300 font-medium">{fmtUnit(i.unit)}</td>
                   <td className="td text-right text-xs font-semibold tabular-nums">
                     {Number(i.base_price) > 0 ? <span className="text-gold-400">฿{fmtPrice(i.base_price)}</span> : <span className="text-slate-500">สอบถาม</span>}
