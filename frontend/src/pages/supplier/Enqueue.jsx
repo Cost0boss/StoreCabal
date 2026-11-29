@@ -40,7 +40,7 @@ export default function Enqueue({ goTo, params }) {
   }, [stock.data, groups, g]);
   useEffect(() => { if (g) setQty(g.items.length); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (stock.loading && !stock.data) return <Spinner />;
+  if (stock.loading && !stock.data) return <Spinner variant="enqueue" />;
   if (stock.error) return <ErrorBox error={stock.error} onRetry={stock.reload} />;
 
   const lotsAhead = (grp) => (vars.data?.[grp.item_id] || []).find((v) => norm(v.variant) === norm(grp.note))?.lots || 0;

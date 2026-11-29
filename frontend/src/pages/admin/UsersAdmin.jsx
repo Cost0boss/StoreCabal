@@ -12,7 +12,7 @@ export default function UsersAdmin() {
   const { data, error, loading, reload } = useAsync(() => api.userList(), []);
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="split-table" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const create = async (e) => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Power, Pencil, Save, X, Trash2 } from 'lucide-react';
+import { Plus, Power, Pencil, Save, X, Trash2, Copy } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { Button, Card, Confirm, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import ImagePicker from '../../components/ImagePicker.jsx';
@@ -12,16 +12,22 @@ export default function MasterItems() {
   const toast = useToast();
   const { data, error, loading, reload } = useAsync(() => api.masterItems(true), []);
   const [form, setForm] = useState(blank);
+  const [copiedFrom, setCopiedFrom] = useState(null);
   const [busy, setBusy] = useState(false);
   const [delTarget, setDelTarget] = useState(null);
   const [busyDel, setBusyDel] = useState(false);
 
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="split-table" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const isEdit = !!form.item_id;
-  const reset = () => setForm(blank);
+  const reset = () => {
+    setForm(blank);
+    setCopiedFrom(null);
+  };
+
   const startEdit = (i) => {
+    setCopiedFrom(null);
     setForm({
       item_id: i.item_id,
       item_name: i.item_name || '',
@@ -35,6 +41,22 @@ export default function MasterItems() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const copyItem = (i) => {
+    setCopiedFrom(i.item_name);
+    setForm({
+      item_id: '',
+      item_name: `${i.item_name} (สำเนา)`,
+      category: i.category || '',
+      unit: i.unit || '',
+      base_price: i.base_price > 0 ? String(i.base_price) : '',
+      has_custom_option: !!i.has_custom_option,
+      image_url: i.image_url || '',
+      description: i.description || ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    toast(`คัดลอกข้อมูล "${i.item_name}" แล้ว สามารถแก้ไขชื่อและรายละเอียด แล้วกดเพิ่มไอเทมได้เลย`);
+  };
+
   const save = async (e) => {
     e.preventDefault(); setBusy(true);
     try {
@@ -43,7 +65,7 @@ export default function MasterItems() {
         base_price: Number(form.base_price) > 0 ? Number(form.base_price) : 0,
         item_id: form.item_id || undefined
       });
-      toast(isEdit ? 'อัปเดตไอเทมแล้ว' : 'เพิ่มไอเทมแล้ว');
+      toast(isEdit ? 'อัปเดตไอเทมแล้ว' : copiedFrom ? 'เพิ่มไอเทมจากการคัดลอกเรียบร้อยแล้ว' : 'เพิ่มไอเทมแล้ว');
       reset();
       reload();
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
@@ -75,8 +97,8 @@ export default function MasterItems() {
   return (
     <div className="grid lg:grid-cols-[360px_1fr] gap-4 items-start">
       <Card
-        title={isEdit ? 'แก้ไขไอเทม & รูปสินค้า' : 'เพิ่มไอเทมใหม่'}
-        action={isEdit && <button type="button" onClick={reset} className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"><X size={13} />ยกเลิก</button>}
+        title={copiedFrom ? `คัดลอกจาก: ${copiedFrom}` : isEdit ? 'แก้ไขไอเทม & รูปสินค้า' : 'เพิ่มไอเทมใหม่'}
+        action={(isEdit || copiedFrom) && <button type="button" onClick={reset} className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"><X size={13} />ยกเลิก</button>}
       >
         <form onSubmit={save} className="space-y-3">
           <Field label="ชื่อไอเทม"><input value={form.item_name} onChange={(e) => setForm({ ...form, item_name: e.target.value })} required maxLength={100} /></Field>
@@ -136,9 +158,9 @@ export default function MasterItems() {
             มีรุ่น/ออปชั่นเสริม (เช่น EX, +12, 1-3 รู) · ถ้าไม่มีไม่ต้องติ๊ก
           </label>
           <div className="flex gap-2">
-            {isEdit && <Button type="button" variant="ghost" onClick={reset} className="flex-1">ยกเลิก</Button>}
+            {(isEdit || copiedFrom) && <Button type="button" variant="ghost" onClick={reset} className="flex-1">ยกเลิก</Button>}
             <Button type="submit" variant={isEdit ? 'gold' : 'primary'} loading={busy} className="flex-1">
-              {isEdit ? <><Save size={16} />บันทึกการแก้ไข</> : <><Plus size={16} />เพิ่มไอเทม</>}
+              {isEdit ? <><Save size={16} />บันทึกการแก้ไข</> : copiedFrom ? <><Plus size={16} />เพิ่มไอเทม (จากสำเนา)</> : <><Plus size={16} />เพิ่มไอเทม</>}
             </Button>
           </div>
         </form>
@@ -146,7 +168,7 @@ export default function MasterItems() {
 
       <Card title={`ไอเทมทั้งหมด (${data.length})`}>
         <div className="overflow-x-auto -mx-4">
-          <table className="w-full min-w-[700px]">
+          <table className="w-full min-w-[760px]">
             <thead><tr><th className="th">ไอเทม</th><th className="th">หมวด</th><th className="th">หน่วย</th><th className="th text-right">ราคาเบื้องต้น</th><th className="th">ประเภท</th><th className="th" /></tr></thead>
             <tbody>
               {data.map((i) => (
@@ -177,6 +199,7 @@ export default function MasterItems() {
                     </button>
                   </td>
                   <td className="td text-right whitespace-nowrap space-x-1.5">
+                    <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => copyItem(i)} title="คัดลอกข้อมูลไอเทมนี้"><Copy size={13} />คัดลอก</Button>
                     <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => startEdit(i)}><Pencil size={13} />แก้ไข / รูป</Button>
                     <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => toggle(i)}><Power size={13} />{i.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</Button>
                     <Button variant="danger" className="!px-2.5 !py-1 text-xs" onClick={() => setDelTarget(i)} title="ลบไอเทม"><Trash2 size={13} />ลบ</Button>

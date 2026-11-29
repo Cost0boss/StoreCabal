@@ -13,7 +13,7 @@ export default function Overview() {
   const [tab, setTab] = useState('overview'); // 'overview' | 'manage'
   const overview = useAsync(() => api.adminOverview(), []);
 
-  if (overview.loading && !overview.data) return <Spinner />;
+  if (overview.loading && !overview.data) return <Spinner variant="overview" />;
   if (overview.error) return <ErrorBox error={overview.error} onRetry={overview.reload} />;
 
   const data = overview.data;
@@ -138,7 +138,7 @@ function ManageUserStock({ onChanged }) {
     });
   }, [stockReq.data, filterUser, filterStatus]);
 
-  if ((stockReq.loading && !stockReq.data) || (itemsReq.loading && !itemsReq.data)) return <Spinner />;
+  if ((stockReq.loading && !stockReq.data) || (itemsReq.loading && !itemsReq.data)) return <Spinner variant="split-cards" />;
   if (stockReq.error) return <ErrorBox error={stockReq.error} onRetry={stockReq.reload} />;
 
   const selItem = activeItems.find((i) => i.item_id === itemId);

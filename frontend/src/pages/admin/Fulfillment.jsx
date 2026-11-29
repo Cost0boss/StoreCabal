@@ -38,7 +38,7 @@ export default function Fulfillment() {
     return m;
   }, [q, qty]);
 
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="queue" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const act = async (key, fn, okMsg) => {

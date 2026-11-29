@@ -77,7 +77,7 @@ export default function MyStock({ goTo }) {
   const match = (r, f) => (f === 'ALL' ? true : f === 'ACTIVE' ? ACTIVE.includes(r.status) : r.status === f);
   const rows = useMemo(() => (data || []).filter((r) => r.status !== 'STOCKED'), [data]);
   const groups = useMemo(() => buildGroups(rows.filter((r) => match(r, filter))), [rows, filter]);
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="mystock" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const ask = (mode, g, items = g.items) => {

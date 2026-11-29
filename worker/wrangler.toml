@@ -6,4 +6,4 @@ compatibility_date = "2024-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "store-cabal-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "c7cfeab5-44eb-45ff-ab09-feab4d86904c"

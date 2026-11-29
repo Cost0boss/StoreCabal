@@ -7,7 +7,7 @@ const COLOR = { ADD: 'text-emerald-300', RESERVE: 'text-amber-300', SOLD: 'text-
 
 export default function Logs() {
   const { data, error, loading, reload } = useAsync(() => api.logsList(200), []);
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="table" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   return (
     <Card title="Queue Logs (ล่าสุด 200 รายการ)" action={<Button variant="ghost" onClick={reload} loading={loading}><RefreshCw size={14} /></Button>}>

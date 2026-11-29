@@ -139,7 +139,7 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 space-y-6">
         {loading && !data ? (
-          <Spinner label="กำลังโหลดหน้าร้าน" />
+          <Spinner variant="storefront" label="กำลังโหลดหน้าร้าน" />
         ) : error ? (
           <ErrorBox error={error} onRetry={reload} />
         ) : (

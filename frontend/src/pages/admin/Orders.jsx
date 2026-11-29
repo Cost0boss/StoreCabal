@@ -9,7 +9,7 @@ export default function Orders() {
   const { data, error, loading, reload } = useAsync(() => api.orderList(), []);
   const [busyId, setBusyId] = useState('');
 
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="table" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const act = async (uid, to) => {

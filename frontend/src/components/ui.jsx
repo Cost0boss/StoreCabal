@@ -70,32 +70,208 @@ export function SlowHint({ after = 3500 }) {
   return show ? <p className="text-center text-xs text-slate-500 animate-fade-in">เซิร์ฟเวอร์กำลังตอบกลับ อาจใช้เวลาสักครู่…</p> : null;
 }
 
-/** Page loading placeholder: looks like the real page (header, stat cards, list) with a soft shimmer. Kept as `Spinner` so pages need no change. */
-export const Spinner = ({ label = 'กำลังโหลด' }) => (
-  <div className="space-y-4 animate-fade-in" role="status" aria-live="polite" aria-label={label}>
-    <div className="flex items-center justify-between">
-      <div className="skeleton h-6 w-40" />
-      <div className="skeleton h-9 w-24" />
-    </div>
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="card p-4 flex items-center gap-3" style={{ animationDelay: `${i * 80}ms` }}>
-          <div className="skeleton h-10 w-10 shrink-0 !rounded-lg" />
-          <div className="flex-1 space-y-2"><div className="skeleton h-3 w-2/3" /><div className="skeleton h-5 w-1/3" /></div>
-        </div>
-      ))}
-    </div>
-    <div className="card">
-      <div className="border-b border-ink-700 px-4 py-3"><div className="skeleton h-4 w-32" /></div>
-      <div className="p-4 space-y-3">
-        {[90, 75, 82, 60, 70].map((w, i) => (
-          <div key={i} className="flex items-center gap-3">
-            <div className="skeleton h-8 w-8 shrink-0 !rounded-full" />
-            <div className="skeleton h-4" style={{ width: `${w}%` }} />
-          </div>
-        ))}
+/** Reusable skeleton building blocks matched to each page's layout. */
+const SkRows = ({ rows = 5 }) => (
+  <div className="space-y-3">
+    {Array.from({ length: rows }).map((_, i) => (
+      <div key={i} className="flex items-center gap-3">
+        <div className="skeleton h-8 w-8 shrink-0 !rounded-lg" />
+        <div className="skeleton h-4 flex-1" style={{ maxWidth: `${92 - (i % 3) * 14}%` }} />
+        <div className="skeleton h-4 w-16 shrink-0" />
       </div>
-    </div>
+    ))}
+  </div>
+);
+
+const SkForm = ({ fields = 4 }) => (
+  <div className="card p-4 space-y-4">
+    <div className="skeleton h-5 w-36" />
+    {Array.from({ length: fields }).map((_, i) => (
+      <div key={i} className="space-y-1.5">
+        <div className="skeleton h-3 w-24" />
+        <div className="skeleton h-9 w-full" />
+      </div>
+    ))}
+    <div className="skeleton h-10 w-full !rounded-lg" />
+  </div>
+);
+
+const SkSteps = () => (
+  <div className="grid grid-cols-3 gap-2">
+    {[0, 1, 2].map((i) => <div key={i} className="skeleton h-11 w-full !rounded-xl" />)}
+  </div>
+);
+
+function renderSkeletonVariant(variant) {
+  switch (variant) {
+    case 'storefront':
+      return (
+        <>
+          <div className="card p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="skeleton h-9 w-full md:max-w-md" />
+            <div className="flex gap-1.5">
+              {[72, 84, 70, 88, 96].map((w, i) => <div key={i} className="skeleton h-7 !rounded-full" style={{ width: w }} />)}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="card overflow-hidden">
+                <div className="skeleton aspect-[16/10] w-full !rounded-none" />
+                <div className="p-4 space-y-3">
+                  <div className="skeleton h-5 w-2/3" />
+                  <div className="skeleton h-3 w-full" />
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-bone/10 bg-ink-900/50 p-2.5">
+                    <div className="space-y-1.5"><div className="skeleton h-2.5 w-16" /><div className="skeleton h-5 w-14" /></div>
+                    <div className="space-y-1.5 flex flex-col items-end"><div className="skeleton h-2.5 w-14" /><div className="skeleton h-5 w-20" /></div>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-bone/10">
+                    <div className="skeleton h-3 w-24" /><div className="skeleton h-3 w-24" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      );
+    case 'overview':
+      return (
+        <>
+          <div className="flex items-center justify-between">
+            <div className="skeleton h-9 w-64 !rounded-xl" />
+            <div className="skeleton h-9 w-24" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card p-4 flex items-center gap-3">
+                <div className="skeleton h-10 w-10 shrink-0 !rounded-lg" />
+                <div className="flex-1 space-y-2"><div className="skeleton h-3 w-20" /><div className="skeleton h-6 w-12" /></div>
+              </div>
+            ))}
+          </div>
+          <div className="card p-4 space-y-4">
+            <div className="flex justify-between"><div className="skeleton h-5 w-48" /><div className="skeleton h-8 w-28" /></div>
+            <SkRows rows={5} />
+          </div>
+        </>
+      );
+    case 'split-cards':
+      return (
+        <div className="grid lg:grid-cols-[360px_1fr] gap-4 items-start">
+          <SkForm fields={4} />
+          <div className="card p-4 space-y-4">
+            <div className="flex justify-between"><div className="skeleton h-5 w-44" /><div className="skeleton h-8 w-20" /></div>
+            <div className="space-y-2.5">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="rounded-xl border border-ink-600/60 p-3 flex items-center justify-between gap-3">
+                  <div className="space-y-2 flex-1"><div className="skeleton h-4 w-36" /><div className="skeleton h-3 w-52" /></div>
+                  <div className="skeleton h-7 w-32 shrink-0" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    case 'split-table':
+      return (
+        <div className="grid lg:grid-cols-[350px_1fr] gap-4 items-start">
+          <SkForm fields={4} />
+          <div className="card p-4 space-y-4">
+            <div className="skeleton h-5 w-40" />
+            <SkRows rows={6} />
+          </div>
+        </div>
+      );
+    case 'queue':
+      return (
+        <>
+          <div className="flex justify-between items-center"><div className="skeleton h-6 w-24" /><div className="skeleton h-9 w-24" /></div>
+          <div className="grid lg:grid-cols-[260px_1fr] gap-4 items-start">
+            <div className="card p-3 space-y-2">
+              <div className="skeleton h-4 w-28 mb-2" />
+              {[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton h-12 w-full" />)}
+            </div>
+            <div className="space-y-4">
+              <div className="card p-4 space-y-3">
+                <div className="skeleton h-5 w-40" />
+                <div className="grid md:grid-cols-2 gap-3"><div className="skeleton h-10 w-full" /><div className="skeleton h-10 w-full" /></div>
+              </div>
+              <div className="card p-4 space-y-3">
+                <div className="skeleton h-5 w-36" />
+                <SkRows rows={4} />
+              </div>
+            </div>
+          </div>
+        </>
+      );
+    case 'wizard':
+      return (
+        <>
+          <SkSteps />
+          <div className="grid lg:grid-cols-[1fr_300px] gap-4 items-start">
+            <div className="card p-4 space-y-5">
+              <div className="skeleton h-5 w-36" />
+              <div className="flex flex-wrap gap-2">{[80, 110, 95, 130, 100].map((w, i) => <div key={i} className="skeleton h-9" style={{ width: w }} />)}</div>
+              <div className="grid grid-cols-6 gap-1.5">{Array.from({ length: 12 }).map((_, i) => <div key={i} className="skeleton h-8" />)}</div>
+            </div>
+            <SkForm fields={2} />
+          </div>
+        </>
+      );
+    case 'enqueue':
+      return (
+        <>
+          <SkSteps />
+          <div className="grid lg:grid-cols-[1fr_320px] gap-4 items-start">
+            <div className="card p-4 space-y-3">
+              <div className="skeleton h-5 w-32" />
+              <div className="grid sm:grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-20 w-full !rounded-xl" />)}</div>
+            </div>
+            <SkForm fields={2} />
+          </div>
+        </>
+      );
+    case 'mystock':
+      return (
+        <>
+          <SkSteps />
+          <div className="grid grid-cols-3 gap-3">{[0, 1, 2].map((i) => <div key={i} className="card p-3 space-y-2"><div className="skeleton h-3 w-16" /><div className="skeleton h-6 w-12" /></div>)}</div>
+          <div className="card p-4 space-y-4">
+            <div className="flex gap-1.5">{[72, 60, 64, 68, 70].map((w, i) => <div key={i} className="skeleton h-7 !rounded-full" style={{ width: w }} />)}</div>
+            <SkRows rows={4} />
+          </div>
+        </>
+      );
+    case 'table':
+      return (
+        <div className="card p-4 space-y-4">
+          <div className="flex justify-between"><div className="skeleton h-5 w-48" /><div className="skeleton h-8 w-20" /></div>
+          <SkRows rows={6} />
+        </div>
+      );
+    case 'dashboard':
+    default:
+      return (
+        <>
+          <div className="skeleton h-6 w-36" />
+          <SkSteps />
+          <div className="grid sm:grid-cols-2 gap-3">{[0, 1].map((i) => <div key={i} className="card p-4 flex items-center gap-3"><div className="skeleton h-12 w-12 !rounded-xl" /><div className="flex-1 space-y-2"><div className="skeleton h-4 w-32" /><div className="skeleton h-3 w-48" /></div></div>)}</div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="card p-4 flex items-center gap-3">
+                <div className="skeleton h-10 w-10 shrink-0 !rounded-lg" />
+                <div className="flex-1 space-y-2"><div className="skeleton h-3 w-2/3" /><div className="skeleton h-5 w-1/3" /></div>
+              </div>
+            ))}
+          </div>
+        </>
+      );
+  }
+}
+
+/** Page loading placeholder: renders a layout-matched shimmer skeleton per page `variant`. */
+export const Spinner = ({ label = 'กำลังโหลด', variant = 'dashboard' }) => (
+  <div className="space-y-4 animate-fade-in" role="status" aria-live="polite" aria-label={label}>
+    {renderSkeletonVariant(variant)}
     <SlowHint />
     <span className="sr-only">{label}</span>
   </div>

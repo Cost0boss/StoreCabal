@@ -48,7 +48,7 @@ export default function AddStock({ goTo }) {
   const count = Math.max(1, Math.floor(Number(qty)) || 1);
   const unitPrice = Number(priceCost) > 0 ? Number(priceCost) : 0;
 
-  if (loading && !items) return <Spinner />;
+  if (loading && !items) return <Spinner variant="wizard" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const pick = (id) => {

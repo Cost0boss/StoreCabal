@@ -29,7 +29,7 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
     if (catalogReq.data?.settings) setCfg(catalogReq.data.settings);
   }, [catalogReq.data]);
 
-  if (mediaReq.loading && !mediaReq.data) return <Spinner />;
+  if (mediaReq.loading && !mediaReq.data) return <Spinner variant="split-cards" />;
   if (mediaReq.error) return <ErrorBox error={mediaReq.error} onRetry={mediaReq.reload} />;
 
   const mediaList = mediaReq.data || [];

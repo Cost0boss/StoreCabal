@@ -21,7 +21,7 @@ function ActionCard({ icon: Icon, title, desc, tone, onClick, delay }) {
 
 export default function SupplierDashboard({ goTo }) {
   const { data, error, loading, reload } = useAsync(() => api.supplierDashboard(), []);
-  if (loading && !data) return <Spinner />;
+  if (loading && !data) return <Spinner variant="dashboard" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const c = data.counts;
   return (
