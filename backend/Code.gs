@@ -29,7 +29,7 @@ var CONFIG = {
 
 var SCHEMA = {
   Users:               ['user_id', 'username', 'password_hash', 'shop_name', 'role', 'status', 'created_at'],
-  Master_Items:        ['item_id', 'item_name', 'category', 'server', 'has_custom_option', 'is_active', 'image_url', 'description', 'unit'],
+  Master_Items:        ['item_id', 'item_name', 'category', 'server', 'has_custom_option', 'is_active', 'image_url', 'description', 'unit', 'base_price'],
   Stock_Items:         ['stock_uid', 'item_id', 'server', 'supplier_id', 'custom_note', 'price_cost', 'status', 'created_at', 'updated_at', 'order_ref', 'lot_id', 'queued_at'],
   Queue_Logs:          ['log_id', 'stock_uid', 'action', 'actor_id', 'timestamp', 'note'],
   Storefront_Media:    ['media_id', 'title', 'caption', 'tag', 'image_url', 'sort_order', 'is_active', 'created_at'],
@@ -45,7 +45,7 @@ var TEXT_COLS = {
   Storefront_Settings: ['key', 'value']
 };
 var BOOL_COLS = { Master_Items: ['has_custom_option', 'is_active'], Storefront_Media: ['is_active'] };
-var NUM_COLS = { Stock_Items: ['price_cost'], Storefront_Media: ['sort_order'] };
+var NUM_COLS = { Master_Items: ['base_price'], Stock_Items: ['price_cost'], Storefront_Media: ['sort_order'] };
 
 var DEFAULT_STOREFRONT_SETTINGS = {
   shop_title: 'CABAL Revolution Shop',
@@ -264,9 +264,9 @@ function createAdminUser() {
 function seedMasterItemsIfEmpty_() {
   if (Db.all('Master_Items').length) return;
   var rows = [];
-  [['Alz', 'Currency', false, 'สกุลเงินหลักสำหรับซื้อขายในเกม', 'M'], ['Upgrade Core', 'Material', false, 'หินอัปเกรดอุปกรณ์', 'ก้อน'], ['Safeguard (ใบกันแตก)', 'Material', false, 'ใบป้องกันไอเทมแตกเวลาตีบวก', 'ใบ'],
-   ['รถ RW3 EX 2 (มีออปชั่น)', 'Vehicle', true, 'มอเตอร์ไซค์ยอดนิยม เลือกระดับ EX และ + ได้', 'คัน'], ['Weapon / Armor (มีออปชั่น)', 'Equipment', true, 'อาวุธและชุดเกราะคัดออปชั่น', 'ชิ้น']].forEach(function (x, j) {
-    rows.push({ item_id: 'I-' + (j + 1), item_name: x[0], category: x[1], server: CONFIG.SERVER_NAME, has_custom_option: x[2], is_active: true, image_url: '', description: x[3], unit: x[4] });
+  [['Alz', 'Currency', false, 'สกุลเงินหลักสำหรับซื้อขายในเกม', 'M', 15], ['Upgrade Core', 'Material', false, 'หินอัปเกรดอุปกรณ์', 'ก้อน', 0], ['Safeguard (ใบกันแตก)', 'Material', false, 'ใบป้องกันไอเทมแตกเวลาตีบวก', 'ใบ', 0],
+   ['รถ RW3 EX 2 (มีออปชั่น)', 'Vehicle', true, 'มอเตอร์ไซค์ยอดนิยม เลือกระดับ EX และ + ได้', 'คัน', 3500], ['Weapon / Armor (มีออปชั่น)', 'Equipment', true, 'อาวุธและชุดเกราะคัดออปชั่น', 'ชิ้น', 0]].forEach(function (x, j) {
+    rows.push({ item_id: 'I-' + (j + 1), item_name: x[0], category: x[1], server: CONFIG.SERVER_NAME, has_custom_option: x[2], is_active: true, image_url: '', description: x[3], unit: x[4], base_price: x[5] });
   });
   Db.append('Master_Items', rows);
 }
@@ -448,6 +448,9 @@ var Router = {
       unqueue:              [Service.unqueue, ['supplier'], true],
 
       admin_overview:           [Service.adminOverview, ['admin'], false],
+      admin_supplier_stock:     [Service.adminSupplierStock, ['admin'], false],
+      admin_add_stock:          [Service.adminAddStock, ['admin'], true],
+      admin_adjust_stock:       [Service.adminAdjustStock, ['admin'], true],
       fifo_preview:             [Service.fifoPreview, ['admin'], false],
       fifo_confirm:             [Service.fifoConfirm, ['admin'], true],
       queue_board:              [Service.queueBoard, ['admin'], false],
@@ -713,6 +716,157 @@ var Service = {
       STOCKED: sumBy_(rows, 'STOCKED'), AVAILABLE: sumBy_(rows, 'AVAILABLE'), RESERVED: sumBy_(rows, 'RESERVED'), SOLD: sumBy_(rows, 'SOLD') } };
   },
 
+  /** Returns active users + grouped STOCKED/AVAILABLE stock per (supplier, item, variant, status) for admin adjustments */
+  adminSupplierStock: function (p) {
+    var users = Db.all('Users').map(publicUser_);
+    var userMap = indexBy_(users, 'user_id');
+    var items = indexBy_(Db.all('Master_Items'), 'item_id');
+    var filterSup = str_(p.supplier_id);
+    var map = {}, groups = [];
+    Db.all('Stock_Items')
+      .filter(function (s) {
+        return (s.status === STATUS.STOCKED || s.status === STATUS.AVAILABLE) && (!filterSup || s.supplier_id === filterSup);
+      })
+      .sort(fifoCmp_)
+      .forEach(function (s) {
+        var k = s.supplier_id + '|' + s.item_id + '|' + normNote_(s.custom_note) + '|' + s.status;
+        var g = map[k];
+        if (!g) {
+          var it = items[s.item_id] || {};
+          var u = userMap[s.supplier_id];
+          g = map[k] = {
+            key: k,
+            supplier_id: s.supplier_id,
+            shop_name: u ? u.shop_name : s.supplier_id,
+            item_id: s.item_id,
+            item_name: it.item_name || s.item_id,
+            unit: it.unit || defaultUnitForName_(it.item_name || ''),
+            custom_note: s.custom_note || '',
+            status: s.status,
+            count: 0,
+            updated_at: s.updated_at || s.created_at
+          };
+          groups.push(g);
+        }
+        g.count++;
+        if ((s.updated_at || '') > (g.updated_at || '')) g.updated_at = s.updated_at;
+      });
+    groups.sort(function (a, b) {
+      if (a.status !== b.status) return a.status === STATUS.STOCKED ? -1 : 1;
+      return a.shop_name.localeCompare(b.shop_name) || a.item_name.localeCompare(b.item_name);
+    });
+    return {
+      users: users.filter(function (u) { return u.status === 'active'; }),
+      groups: groups
+    };
+  },
+
+  adminAddStock: function (p, actor) {
+    var targetUser = Db.all('Users').filter(function (u) { return u.user_id === p.supplier_id; })[0];
+    if (!targetUser) throw ApiError_('ไม่พบผู้ใช้', 'NOT_FOUND');
+    var qty = Math.floor(Number(p.qty));
+    if (!(qty >= 1) || qty > CONFIG.MAX_QTY_PER_ADD) throw ApiError_('จำนวนต้องอยู่ระหว่าง 1-' + CONFIG.MAX_QTY_PER_ADD);
+    var item = Db.all('Master_Items').filter(function (i) { return i.item_id === p.item_id; })[0];
+    if (!item || !item.is_active) throw ApiError_('ไม่พบไอเทมหรือถูกปิดใช้งาน');
+    var note = str_(p.custom_note).slice(0, 500);
+    if (!item.has_custom_option) note = '';
+    var enqueue = p.enqueue === true, lot = enqueue ? newUid_('LOT') : '';
+    var base = Date.now(), rows = [], logs = [];
+    for (var i = 0; i < qty; i++) {
+      var ts = new Date(base + i).toISOString();
+      var uid = newUid_('STK');
+      rows.push({
+        stock_uid: uid, item_id: item.item_id, server: CONFIG.SERVER_NAME, supplier_id: targetUser.user_id,
+        custom_note: note, price_cost: 0, status: enqueue ? STATUS.AVAILABLE : STATUS.STOCKED,
+        created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : ''
+      });
+      logs.push(logRow_(uid, 'ADD', actor.user_id, 'Admin เพิ่มให้ ' + targetUser.shop_name + (enqueue ? ' (เข้าคิว) ' : ' (เข้าคลัง) ') + (i + 1) + '/' + qty, ts));
+    }
+    Db.append('Stock_Items', rows);
+    Db.append('Queue_Logs', logs);
+    return { created: rows.length };
+  },
+
+  adminAdjustStock: function (p, actor) {
+    var targetUser = Db.all('Users').filter(function (u) { return u.user_id === p.supplier_id; })[0];
+    if (!targetUser) throw ApiError_('ไม่พบผู้ใช้', 'NOT_FOUND');
+    var item = Db.all('Master_Items').filter(function (i) { return i.item_id === p.item_id; })[0];
+    if (!item) throw ApiError_('ไม่พบไอเทม', 'NOT_FOUND');
+    var st = str_(p.status).toUpperCase();
+    if (st !== STATUS.STOCKED && st !== STATUS.AVAILABLE) throw ApiError_('ปรับได้เฉพาะ STOCKED หรือ AVAILABLE');
+    var action = str_(p.action);
+    var noteNorm = normNote_(p.custom_note);
+    var note = item.has_custom_option ? str_(p.custom_note).slice(0, 500) : '';
+    var matches = Db.all('Stock_Items').filter(function (s) {
+      return s.supplier_id === targetUser.user_id && s.item_id === item.item_id && normNote_(s.custom_note) === noteNorm && s.status === st;
+    }).sort(st === STATUS.AVAILABLE ? queueCmp_ : fifoCmp_);
+
+    var qty = Math.floor(Number(p.qty));
+    var now = nowIso_(), logs = [];
+
+    if (action === 'set_qty') {
+      if (!(qty >= 0)) throw ApiError_('จำนวนต้องไม่ติดลบ');
+      if (qty > matches.length) {
+        var diff = qty - matches.length;
+        if (diff > CONFIG.MAX_QTY_PER_ADD) throw ApiError_('เพิ่มต่อครั้งได้ไม่เกิน ' + CONFIG.MAX_QTY_PER_ADD);
+        var lot = st === STATUS.AVAILABLE ? newUid_('LOT') : '';
+        var base = Date.now(), rows = [];
+        for (var i = 0; i < diff; i++) {
+          var ts = new Date(base + i).toISOString(), uid = newUid_('STK');
+          rows.push({
+            stock_uid: uid, item_id: item.item_id, server: CONFIG.SERVER_NAME, supplier_id: targetUser.user_id,
+            custom_note: note, price_cost: 0, status: st, created_at: ts, updated_at: ts, order_ref: '',
+            lot_id: lot, queued_at: st === STATUS.AVAILABLE ? ts : ''
+          });
+          logs.push(logRow_(uid, 'ADD', actor.user_id, 'Admin ปรับเพิ่มสต็อกให้ ' + targetUser.shop_name, ts));
+        }
+        Db.append('Stock_Items', rows);
+        Db.append('Queue_Logs', logs);
+        return { added: diff, count: qty };
+      }
+      if (qty < matches.length) {
+        var rem = matches.slice(qty);
+        rem.forEach(function (s) {
+          s.status = STATUS.WITHDRAWN; s.lot_id = ''; s.queued_at = ''; s.updated_at = now;
+          Db.writeRow('Stock_Items', s._row, s);
+          logs.push(logRow_(s.stock_uid, 'WITHDRAW', actor.user_id, 'Admin ปรับลดสต็อกของ ' + targetUser.shop_name, now));
+        });
+        Db.append('Queue_Logs', logs);
+        return { removed: rem.length, count: qty };
+      }
+      return { unchanged: true, count: qty };
+    }
+
+    if (!(qty >= 1) || qty > matches.length) throw ApiError_('จำนวนไม่ถูกต้อง (มีอยู่ ' + matches.length + ')');
+    if (action === 'enqueue') {
+      if (st !== STATUS.STOCKED) throw ApiError_('นำเข้าคิวได้เฉพาะของในคลัง');
+      var lotId = newUid_('LOT'), b = Date.now();
+      matches.slice(0, qty).forEach(function (s, idx) {
+        var t = new Date(b + idx).toISOString();
+        s.status = STATUS.AVAILABLE; s.lot_id = lotId; s.queued_at = t; s.updated_at = t;
+        Db.writeRow('Stock_Items', s._row, s);
+        logs.push(logRow_(s.stock_uid, 'ADD', actor.user_id, 'Admin นำเข้าคิวให้ ' + targetUser.shop_name, t));
+      });
+    } else if (action === 'unqueue') {
+      if (st !== STATUS.AVAILABLE) throw ApiError_('คืนคลังได้เฉพาะของในคิว');
+      matches.slice(-qty).forEach(function (s) {
+        s.status = STATUS.STOCKED; s.lot_id = ''; s.queued_at = ''; s.updated_at = now;
+        Db.writeRow('Stock_Items', s._row, s);
+        logs.push(logRow_(s.stock_uid, 'WITHDRAW', actor.user_id, 'Admin คืนเข้าคลังให้ ' + targetUser.shop_name, now));
+      });
+    } else if (action === 'withdraw') {
+      matches.slice(-qty).forEach(function (s) {
+        s.status = STATUS.WITHDRAWN; s.lot_id = ''; s.queued_at = ''; s.updated_at = now;
+        Db.writeRow('Stock_Items', s._row, s);
+        logs.push(logRow_(s.stock_uid, 'WITHDRAW', actor.user_id, 'Admin ถอนสต็อกของ ' + targetUser.shop_name, now));
+      });
+    } else {
+      throw ApiError_('action ไม่ถูกต้อง');
+    }
+    Db.append('Queue_Logs', logs);
+    return { updated: qty };
+  },
+
   /* ---------- admin: FIFO fulfilment ---------- */
   /** Read-only preview. For custom-option items also returns every candidate so admin may hand-pick. */
   fifoPreview: function (p) {
@@ -931,6 +1085,7 @@ var Service = {
         image_url: it.image_url || '',
         description: it.description || '',
         unit: it.unit || defaultUnitForName_(it.item_name),
+        base_price: Number(it.base_price) || 0,
         available_count: counts[it.item_id] || 0,
         variants: it.has_custom_option ? list : []
       };
@@ -956,6 +1111,7 @@ var Service = {
     var img = p.image_url !== undefined ? resolveImageInput_(p.image_url, 'item') : null;
     var desc = p.description !== undefined ? str_(p.description).slice(0, 300) : null;
     var unitVal = p.unit !== undefined ? str_(p.unit).slice(0, 30) : null;
+    var priceVal = p.base_price !== undefined ? Math.max(0, Number(p.base_price) || 0) : null;
     var data = { item_name: name, category: str_(p.category).slice(0, 50), server: server, has_custom_option: !!p.has_custom_option };
     if (p.item_id) {
       var it = items.filter(function (i) { return i.item_id === p.item_id; })[0];
@@ -970,6 +1126,7 @@ var Service = {
       if (img !== null) it.image_url = img;
       if (desc !== null) it.description = desc;
       if (unitVal !== null) it.unit = unitVal || defaultUnitForName_(name);
+      if (priceVal !== null) it.base_price = priceVal;
       Db.writeRow('Master_Items', it._row, it);
       return stripRow_(it);
     }
@@ -977,7 +1134,7 @@ var Service = {
     if (dup) throw ApiError_('มีไอเทมนี้ในเกมนี้แล้ว', 'CONFLICT');
     var row = { item_id: newUid_('I'), item_name: data.item_name, category: data.category, server: data.server,
       has_custom_option: data.has_custom_option, is_active: true, image_url: img || '', description: desc || '',
-      unit: unitVal || defaultUnitForName_(data.item_name) };
+      unit: unitVal || defaultUnitForName_(data.item_name), base_price: priceVal || 0 };
     Db.append('Master_Items', [row]);
     return row;
   },

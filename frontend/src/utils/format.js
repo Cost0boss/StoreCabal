@@ -15,6 +15,7 @@ export const fmtDate = (iso) => {
   return isNaN(d) ? iso : d.toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
 };
 export const fmtNum = (n) => Number(n || 0).toLocaleString('th-TH');
+export const fmtPrice = (n) => Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 export const STATUS_STYLE = {
   STOCKED: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
   AVAILABLE: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',

@@ -84,6 +84,9 @@ export const api = {
 
   // admin
   adminOverview: () => call('admin_overview'),
+  adminSupplierStock: (supplier_id = '') => call('admin_supplier_stock', { supplier_id }),
+  adminAddStock: (data) => call('admin_add_stock', data).then(bust('variants', 'public_catalog')),
+  adminAdjustStock: (data) => call('admin_adjust_stock', data).then(bust('variants', 'public_catalog')),
   fifoPreview: (data) => call('fifo_preview', data),
   fifoConfirm: (data) => call('fifo_confirm', data).then(bust('variants', 'public_catalog')),
   queueBoard: () => call('queue_board'),

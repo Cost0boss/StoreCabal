@@ -5,7 +5,7 @@ import {
 import { api, IS_MOCK } from '../services/api.js';
 import { Button, Empty, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../components/ui.jsx';
 import ItemVisual from '../components/ItemVisual.jsx';
-import { fmtGame, fmtNum, fmtUnit } from '../utils/format.js';
+import { fmtGame, fmtNum, fmtPrice, fmtUnit } from '../utils/format.js';
 
 function ContactChip({ label, value, tone }) {
   const toast = useToast();
@@ -182,8 +182,8 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
                         </div>
                         <div className="absolute top-2.5 right-2.5">
                           {inStock ? (
-                            <span className="rounded-full bg-emerald-950/90 backdrop-blur border border-emerald-500/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 tabular-nums">
-                              พร้อมส่ง {fmtNum(it.available_count)} {unit}
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-950/90 backdrop-blur border border-emerald-500/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />พร้อมส่ง
                             </span>
                           ) : (
                             <span className="rounded-full bg-ink-950/85 backdrop-blur border border-ink-600 px-2.5 py-0.5 text-[11px] text-slate-400">
@@ -194,9 +194,9 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
                       </div>
 
                       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="font-bold text-slate-100 group-hover:text-gold-400 transition">{it.item_name}</h3>
+                            <h3 className="font-bold text-base text-slate-100 group-hover:text-gold-400 transition">{it.item_name}</h3>
                             {showVariants && (
                               <span className="shrink-0 text-[10px] text-gold-400 border border-gold-500/30 bg-gold-500/10 rounded px-1.5 py-0.5">
                                 แยกรุ่น
@@ -206,12 +206,37 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
                           {it.description && (
                             <p className="text-xs text-slate-400 line-clamp-2">{it.description}</p>
                           )}
+
+                          {/* Prominent Stock Quantity + Base Price Box */}
+                          <div className="grid grid-cols-2 gap-2 rounded-xl border border-bone/10 bg-ink-900/75 p-2.5">
+                            <div>
+                              <div className="text-[10px] uppercase tracking-wider text-ash">จำนวนคงเหลือ</div>
+                              {inStock ? (
+                                <div className="text-lg font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">
+                                  {fmtNum(it.available_count)} <span className="text-xs font-semibold text-emerald-400/80">{unit}</span>
+                                </div>
+                              ) : (
+                                <div className="text-sm font-semibold text-slate-500 mt-1">หมดชั่วคราว</div>
+                              )}
+                            </div>
+                            <div className="border-l border-bone/10 pl-2.5 text-right">
+                              <div className="text-[10px] uppercase tracking-wider text-ash">ราคาเบื้องต้น</div>
+                              {Number(it.base_price) > 0 ? (
+                                <div className="text-lg font-extrabold text-gold-400 tabular-nums leading-tight mt-0.5">
+                                  ฿{fmtPrice(it.base_price)} <span className="text-[11px] font-normal text-ash">/ {unit}</span>
+                                </div>
+                              ) : (
+                                <div className="text-xs font-semibold text-slate-400 mt-1.5">ทักสอบถามราคา</div>
+                              )}
+                            </div>
+                          </div>
+
                           {showVariants && (
-                            <div className="flex flex-wrap gap-1 pt-1">
+                            <div className="flex flex-wrap gap-1 pt-0.5">
                               {it.variants.slice(0, 4).map((v, vi) => (
                                 <span key={vi} className="inline-flex items-center gap-1 rounded-md border border-ink-600 bg-ink-900/70 px-2 py-0.5 text-[11px] text-slate-300">
                                   <span className="text-gold-400 font-medium">{v.variant || it.item_name}</span>
-                                  <span className="text-slate-500">· {v.count} {unit}</span>
+                                  <span className="text-slate-400 font-semibold">· {v.count} {unit}</span>
                                 </span>
                               ))}
                               {it.variants.length > 4 && (
@@ -303,12 +328,14 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
   const maxQty = item.has_custom_option ? (pickedVar?.count || 0) : item.available_count;
   const orderCount = maxQty > 0 ? Math.max(1, Math.min(Number(qty) || 1, maxQty)) : 1;
 
+  const basePrice = Number(item.base_price) || 0;
   const copyOrder = async () => {
     const lines = [
       `สนใจสั่งซื้อสินค้า (${fmtGame(item.server)})`,
       `• รายการ: ${item.item_name}`,
       ...(item.has_custom_option && pickedVar?.variant ? [`• รุ่น/ออปชั่น: ${pickedVar.variant}`] : []),
-      `• จำนวน: ${orderCount} ${unit}`
+      `• จำนวน: ${orderCount} ${unit}`,
+      ...(basePrice > 0 ? [`• ราคาเบื้องต้น: ~฿${fmtPrice(orderCount * basePrice)} (฿${fmtPrice(basePrice)} / ${unit})`] : [])
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -356,6 +383,15 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
 
           {item.description && <p className="text-sm text-slate-300 leading-relaxed">{item.description}</p>}
 
+          <div className="flex items-center justify-between rounded-xl border border-bone/10 bg-ink-900/60 px-3.5 py-2.5 text-sm">
+            <span className="text-xs text-ash">ราคาเบื้องต้น</span>
+            {basePrice > 0 ? (
+              <span className="font-bold text-gold-400 tabular-nums">฿{fmtPrice(basePrice)} / {unit}</span>
+            ) : (
+              <span className="text-xs text-slate-400">ทักสอบถามราคากับแอดมิน</span>
+            )}
+          </div>
+
           {item.has_custom_option && hasNamedVariants && (
             <div className="space-y-2">
               <div className="text-xs font-medium text-slate-400">รุ่น / ออปชั่นที่มีพร้อมส่ง</div>
@@ -384,6 +420,12 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
                 <span className="text-xs text-slate-400">จำนวนที่ต้องการ ({unit})</span>
                 <div className="w-full sm:w-56"><QtyInput value={qty} onChange={setQty} max={maxQty} /></div>
               </div>
+              {basePrice > 0 && (
+                <div className="flex items-center justify-between text-xs border-t border-bone/10 pt-2">
+                  <span className="text-ash">ราคารวมเบื้องต้น ({orderCount} {unit})</span>
+                  <span className="text-base font-extrabold text-gold-400 tabular-nums">~฿{fmtPrice(orderCount * basePrice)}</span>
+                </div>
+              )}
               <Button variant="gold" className="w-full" onClick={copyOrder}>
                 {copied ? <><Check size={16} />คัดลอกข้อความสั่งซื้อแล้ว!</> : <><Copy size={16} />คัดลอกข้อความสั่งซื้อส่งแอดมิน</>}
               </Button>

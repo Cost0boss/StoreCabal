@@ -4,9 +4,9 @@ import { api } from '../../services/api.js';
 import { Button, Card, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import ImagePicker from '../../components/ImagePicker.jsx';
 import ItemVisual from '../../components/ItemVisual.jsx';
-import { fmtUnit } from '../../utils/format.js';
+import { fmtPrice, fmtUnit } from '../../utils/format.js';
 
-const blank = { item_id: '', item_name: '', category: '', unit: '', has_custom_option: false, image_url: '', description: '' };
+const blank = { item_id: '', item_name: '', category: '', unit: '', base_price: '', has_custom_option: false, image_url: '', description: '' };
 
 export default function MasterItems() {
   const toast = useToast();
@@ -24,6 +24,7 @@ export default function MasterItems() {
       item_name: i.item_name || '',
       category: i.category || '',
       unit: i.unit || '',
+      base_price: i.base_price > 0 ? String(i.base_price) : '',
       has_custom_option: !!i.has_custom_option,
       image_url: i.image_url || '',
       description: i.description || ''
@@ -34,7 +35,11 @@ export default function MasterItems() {
   const save = async (e) => {
     e.preventDefault(); setBusy(true);
     try {
-      await api.itemUpsert({ ...form, item_id: form.item_id || undefined });
+      await api.itemUpsert({
+        ...form,
+        base_price: Number(form.base_price) > 0 ? Number(form.base_price) : 0,
+        item_id: form.item_id || undefined
+      });
       toast(isEdit ? 'อัปเดตไอเทมแล้ว' : 'เพิ่มไอเทมแล้ว');
       reset();
       reload();
@@ -43,7 +48,7 @@ export default function MasterItems() {
 
   const toggleVariants = async (i) => {
     try {
-      await api.itemUpsert({ item_id: i.item_id, item_name: i.item_name, category: i.category, unit: i.unit, has_custom_option: !i.has_custom_option });
+      await api.itemUpsert({ item_id: i.item_id, item_name: i.item_name, category: i.category, unit: i.unit, base_price: i.base_price, has_custom_option: !i.has_custom_option });
       toast(i.has_custom_option ? 'ปิดการแยกรุ่นแล้ว' : 'เปิดการแยกรุ่นแล้ว'); reload();
     } catch (x) { toast(x.message, 'err'); }
   };
@@ -64,6 +69,9 @@ export default function MasterItems() {
             <Field label="หมวดหมู่"><input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={50} placeholder="เช่น Vehicle, Material" /></Field>
             <Field label="หน่วยเรียก" hint="เช่น M, ใบ, คัน, ชิ้น"><input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={30} placeholder="ชิ้น" /></Field>
           </div>
+          <Field label="ราคาเบื้องต้น (บาท / หน่วย)" hint="เว้นว่างหรือใส่ 0 = แสดงเป็น ทักสอบถามราคา">
+            <input type="number" min="0" step="0.01" inputMode="decimal" value={form.base_price} onChange={(e) => setForm({ ...form, base_price: e.target.value })} placeholder="เช่น 15 หรือ 3500" />
+          </Field>
           <Field label="คำอธิบายสั้น (แสดงหน้าลูกค้า)">
             <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={300} placeholder="รายละเอียดจุดเด่นสินค้า (ไม่บังคับ)" />
           </Field>
@@ -88,8 +96,8 @@ export default function MasterItems() {
 
       <Card title={`ไอเทมทั้งหมด (${data.length})`}>
         <div className="overflow-x-auto -mx-4">
-          <table className="w-full min-w-[600px]">
-            <thead><tr><th className="th">ไอเทม</th><th className="th">หมวด</th><th className="th">หน่วย</th><th className="th">ประเภท</th><th className="th" /></tr></thead>
+          <table className="w-full min-w-[660px]">
+            <thead><tr><th className="th">ไอเทม</th><th className="th">หมวด</th><th className="th">หน่วย</th><th className="th text-right">ราคาเบื้องต้น</th><th className="th">ประเภท</th><th className="th" /></tr></thead>
             <tbody>
               {data.map((i) => (
                 <tr key={i.item_id} className={`tr-hover ${i.is_active ? '' : 'opacity-50'} ${form.item_id === i.item_id ? 'bg-arcane-600/10' : ''}`}>
@@ -98,12 +106,15 @@ export default function MasterItems() {
                       <ItemVisual src={i.image_url} name={i.item_name} category={i.category} size="sm" className="h-10 w-10 rounded-lg border border-ink-600 shrink-0" />
                       <div className="min-w-0">
                         <div className="font-medium text-slate-100 truncate">{i.item_name}</div>
-                        {i.description && <div className="text-[11px] text-slate-500 truncate max-w-[240px]">{i.description}</div>}
+                        {i.description && <div className="text-[11px] text-slate-500 truncate max-w-[220px]">{i.description}</div>}
                       </div>
                     </div>
                   </td>
                   <td className="td text-slate-400">{i.category}</td>
                   <td className="td text-xs text-slate-300 font-medium">{fmtUnit(i.unit)}</td>
+                  <td className="td text-right text-xs font-semibold tabular-nums">
+                    {Number(i.base_price) > 0 ? <span className="text-gold-400">฿{fmtPrice(i.base_price)}</span> : <span className="text-slate-500">สอบถาม</span>}
+                  </td>
                   <td className="td text-xs">
                     <button onClick={() => toggleVariants(i)} title="คลิกเพื่อสลับ" className={`rounded-full border px-2 py-0.5 transition active:scale-95 ${i.has_custom_option ? 'border-gold-500/40 text-gold-400 bg-gold-500/10' : 'border-ink-600 text-slate-400 hover:text-slate-200'}`}>
                       {i.has_custom_option ? 'แยกรุ่น' : 'ทั่วไป'}

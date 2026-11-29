@@ -62,13 +62,13 @@ function seed() {
   ];
   const items = [];
   [
-    ['Alz', 'Currency', false, 'สกุลเงินหลักสำหรับซื้อขายในเกม', 'M'],
-    ['Upgrade Core', 'Material', false, 'หินอัปเกรดอุปกรณ์', 'ก้อน'],
-    ['Safeguard (ใบกันแตก)', 'Material', false, 'ใบป้องกันไอเทมแตกเวลาตีบวก', 'ใบ'],
-    ['รถ RW3 EX 2 (มีออปชั่น)', 'Vehicle', true, 'มอเตอร์ไซค์ยอดนิยม เลือกระดับ EX และ + ได้', 'คัน'],
-    ['Weapon / Armor (มีออปชั่น)', 'Equipment', true, 'อาวุธและชุดเกราะคัดออปชั่น', 'ชิ้น']
-  ].forEach(([item_name, category, has_custom_option, description, unit], j) =>
-    items.push({ item_id: `I-${j + 1}`, item_name, category, server: GAME_NAME, has_custom_option, is_active: true, image_url: '', description, unit }));
+    ['Alz', 'Currency', false, 'สกุลเงินหลักสำหรับซื้อขายในเกม', 'M', 15],
+    ['Upgrade Core', 'Material', false, 'หินอัปเกรดอุปกรณ์', 'ก้อน', 0],
+    ['Safeguard (ใบกันแตก)', 'Material', false, 'ใบป้องกันไอเทมแตกเวลาตีบวก', 'ใบ', 0],
+    ['รถ RW3 EX 2 (มีออปชั่น)', 'Vehicle', true, 'มอเตอร์ไซค์ยอดนิยม เลือกระดับ EX และ + ได้', 'คัน', 3500],
+    ['Weapon / Armor (มีออปชั่น)', 'Equipment', true, 'อาวุธและชุดเกราะคัดออปชั่น', 'ชิ้น', 0]
+  ].forEach(([item_name, category, has_custom_option, description, unit, base_price], j) =>
+    items.push({ item_id: `I-${j + 1}`, item_name, category, server: GAME_NAME, has_custom_option, is_active: true, image_url: '', description, unit, base_price }));
   const stock = [];
   let n = 0;
   const add = (supplier_id, item_id, server, count, note = '', stocked = false) => {
@@ -100,6 +100,7 @@ function load() {
       (db.items || []).forEach((it) => {
         if (it.image_url === undefined) { it.image_url = ''; dirty = true; }
         if (it.description === undefined) { it.description = ''; dirty = true; }
+        if (it.base_price === undefined) { it.base_price = 0; dirty = true; }
         if (it.server === 'Server 1') { it.server = GAME_NAME; dirty = true; }
         if (!it.unit) {
           const n = String(it.item_name || '').toLowerCase();
@@ -285,6 +286,128 @@ const H = {
     const sum = (k) => rows.reduce((x, r) => x + r[k], 0);
     return { rows, available_by_server: servers, totals: { STOCKED: sum('STOCKED'), AVAILABLE: sum('AVAILABLE'), RESERVED: sum('RESERVED'), SOLD: sum('SOLD') } };
   },
+  admin_supplier_stock(db, p) {
+    const filterSup = String(p.supplier_id || '').trim();
+    const map = new Map();
+    db.stock.map((s, _i) => ({ ...s, _i }))
+      .filter((s) => (s.status === 'STOCKED' || s.status === 'AVAILABLE') && (!filterSup || s.supplier_id === filterSup))
+      .sort(fifo)
+      .forEach((s) => {
+        const k = `${s.supplier_id}|${s.item_id}|${norm(s.custom_note)}|${s.status}`;
+        if (!map.has(k)) {
+          const it = db.items.find((i) => i.item_id === s.item_id) || {};
+          map.set(k, {
+            key: k,
+            supplier_id: s.supplier_id,
+            shop_name: shop(db, s.supplier_id),
+            item_id: s.item_id,
+            item_name: it.item_name || s.item_id,
+            unit: it.unit || 'ชิ้น',
+            custom_note: s.custom_note || '',
+            status: s.status,
+            count: 0,
+            updated_at: s.updated_at || s.created_at
+          });
+        }
+        const g = map.get(k);
+        g.count++;
+        if ((s.updated_at || '') > (g.updated_at || '')) g.updated_at = s.updated_at;
+      });
+    const groups = [...map.values()].sort((a, b) =>
+      (a.status === b.status ? 0 : a.status === 'STOCKED' ? -1 : 1) ||
+      a.shop_name.localeCompare(b.shop_name, 'th') ||
+      a.item_name.localeCompare(b.item_name, 'th')
+    );
+    return { users: db.users.filter((u) => u.status === 'active').map(pub), groups };
+  },
+  admin_add_stock(db, p, a) {
+    const u = db.users.find((x) => x.user_id === p.supplier_id);
+    if (!u) throw new E('ไม่พบผู้ใช้', 'NOT_FOUND');
+    const qty = Math.floor(Number(p.qty));
+    if (!(qty >= 1) || qty > 200) throw new E('จำนวนต้องอยู่ระหว่าง 1-200');
+    const item = db.items.find((i) => i.item_id === p.item_id);
+    if (!item || !item.is_active) throw new E('ไม่พบไอเทมหรือถูกปิดใช้งาน');
+    const note = item.has_custom_option ? String(p.custom_note || '').trim().slice(0, 500) : '';
+    const enqueue = p.enqueue === true; const lot = enqueue ? uid('LOT') : '';
+    const base = Date.now();
+    for (let i = 0; i < qty; i++) {
+      const ts = new Date(base + i).toISOString(); const id = uid('STK');
+      db.stock.push({ stock_uid: id, item_id: item.item_id, server: GAME_NAME, supplier_id: u.user_id, custom_note: note,
+        price_cost: 0, status: enqueue ? 'AVAILABLE' : 'STOCKED', created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : '' });
+      log(db, id, 'ADD', a.user_id, `Admin เพิ่มให้ ${u.shop_name}${enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)'} ${i + 1}/${qty}`, ts);
+    }
+    return { created: qty };
+  },
+  admin_adjust_stock(db, p, a) {
+    const u = db.users.find((x) => x.user_id === p.supplier_id);
+    if (!u) throw new E('ไม่พบผู้ใช้', 'NOT_FOUND');
+    const item = db.items.find((i) => i.item_id === p.item_id);
+    if (!item) throw new E('ไม่พบไอเทม', 'NOT_FOUND');
+    const st = String(p.status || '').toUpperCase();
+    if (st !== 'STOCKED' && st !== 'AVAILABLE') throw new E('ปรับได้เฉพาะ STOCKED หรือ AVAILABLE');
+    const noteNorm = norm(p.custom_note);
+    const note = item.has_custom_option ? String(p.custom_note || '').trim().slice(0, 500) : '';
+    const matches = db.stock.map((s, _i) => ({ ...s, _i }))
+      .filter((s) => s.supplier_id === u.user_id && s.item_id === item.item_id && norm(s.custom_note) === noteNorm && s.status === st)
+      .sort(st === 'AVAILABLE' ? qfifo : fifo);
+    const qty = Math.floor(Number(p.qty));
+    const tsNow = now();
+
+    if (p.action === 'set_qty') {
+      if (!(qty >= 0)) throw new E('จำนวนต้องไม่ติดลบ');
+      if (qty > matches.length) {
+        const diff = qty - matches.length;
+        if (diff > 200) throw new E('เพิ่มต่อครั้งได้ไม่เกิน 200');
+        const lot = st === 'AVAILABLE' ? uid('LOT') : '';
+        const base = Date.now();
+        for (let i = 0; i < diff; i++) {
+          const ts = new Date(base + i).toISOString(); const id = uid('STK');
+          db.stock.push({ stock_uid: id, item_id: item.item_id, server: GAME_NAME, supplier_id: u.user_id, custom_note: note,
+            price_cost: 0, status: st, created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: st === 'AVAILABLE' ? ts : '' });
+          log(db, id, 'ADD', a.user_id, `Admin ปรับเพิ่มสต็อกให้ ${u.shop_name}`, ts);
+        }
+        return { added: diff, count: qty };
+      }
+      if (qty < matches.length) {
+        const rem = matches.slice(qty);
+        rem.forEach((r) => {
+          const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+          s.status = 'WITHDRAWN'; s.lot_id = ''; s.queued_at = ''; s.updated_at = tsNow;
+          log(db, s.stock_uid, 'WITHDRAW', a.user_id, `Admin ปรับลดสต็อกของ ${u.shop_name}`, tsNow);
+        });
+        return { removed: rem.length, count: qty };
+      }
+      return { unchanged: true, count: qty };
+    }
+
+    if (!(qty >= 1) || qty > matches.length) throw new E(`จำนวนไม่ถูกต้อง (มีอยู่ ${matches.length})`);
+    if (p.action === 'enqueue') {
+      if (st !== 'STOCKED') throw new E('นำเข้าคิวได้เฉพาะของในคลัง');
+      const lotId = uid('LOT'); const base = Date.now();
+      matches.slice(0, qty).forEach((r, idx) => {
+        const t = new Date(base + idx).toISOString();
+        const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+        s.status = 'AVAILABLE'; s.lot_id = lotId; s.queued_at = t; s.updated_at = t;
+        log(db, s.stock_uid, 'ADD', a.user_id, `Admin นำเข้าคิวให้ ${u.shop_name}`, t);
+      });
+    } else if (p.action === 'unqueue') {
+      if (st !== 'AVAILABLE') throw new E('คืนคลังได้เฉพาะของในคิว');
+      matches.slice(-qty).forEach((r) => {
+        const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+        s.status = 'STOCKED'; s.lot_id = ''; s.queued_at = ''; s.updated_at = tsNow;
+        log(db, s.stock_uid, 'WITHDRAW', a.user_id, `Admin คืนเข้าคลังให้ ${u.shop_name}`, tsNow);
+      });
+    } else if (p.action === 'withdraw') {
+      matches.slice(-qty).forEach((r) => {
+        const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+        s.status = 'WITHDRAWN'; s.lot_id = ''; s.queued_at = ''; s.updated_at = tsNow;
+        log(db, s.stock_uid, 'WITHDRAW', a.user_id, `Admin ถอนสต็อกของ ${u.shop_name}`, tsNow);
+      });
+    } else {
+      throw new E('action ไม่ถูกต้อง');
+    }
+    return { updated: qty };
+  },
   fifo_preview(db, p) { const { _raw, ...rest } = plan(db, p, true); return rest; },
   fifo_confirm(db, p, a) {
     let ref = String(p.order_ref || '').trim().slice(0, 80);
@@ -391,6 +514,7 @@ const H = {
         image_url: it.image_url || '',
         description: it.description || '',
         unit: it.unit || 'ชิ้น',
+        base_price: Number(it.base_price) || 0,
         available_count: counts[it.item_id] || 0,
         variants: it.has_custom_option ? list : []
       };
@@ -410,6 +534,7 @@ const H = {
     if (p.image_url !== undefined) data.image_url = String(p.image_url || '').trim();
     if (p.description !== undefined) data.description = String(p.description || '').trim().slice(0, 300);
     if (p.unit !== undefined) data.unit = String(p.unit || '').trim().slice(0, 30) || 'ชิ้น';
+    if (p.base_price !== undefined) data.base_price = Math.max(0, Number(p.base_price) || 0);
     if (p.item_id) {
       const it = db.items.find((i) => i.item_id === p.item_id); if (!it) throw new E('ไม่พบไอเทม', 'NOT_FOUND');
       const live = db.stock.some((s) => s.item_id === it.item_id && ['AVAILABLE', 'RESERVED'].includes(s.status) && norm(s.custom_note) !== '');
@@ -417,7 +542,7 @@ const H = {
       Object.assign(it, data); return it;
     }
     if (db.items.some((i) => i.item_name === item_name && i.server === server)) throw new E('มีไอเทมนี้ในเกมนี้แล้ว', 'CONFLICT');
-    const row = { item_id: uid('I'), image_url: '', description: '', unit: 'ชิ้น', ...data, is_active: true }; db.items.push(row); return row;
+    const row = { item_id: uid('I'), image_url: '', description: '', unit: 'ชิ้น', base_price: 0, ...data, is_active: true }; db.items.push(row); return row;
   },
   item_toggle(db, p) {
     const it = db.items.find((i) => i.item_id === p.item_id); if (!it) throw new E('ไม่พบไอเทม', 'NOT_FOUND');
