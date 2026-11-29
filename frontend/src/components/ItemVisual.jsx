@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Coins, Gem, Bike, Swords, Package } from 'lucide-react';
 
 const CATEGORY_THEME = {
@@ -59,16 +59,30 @@ function matchNamedIcon(name) {
 }
 
 /**
- * Displays an item's uploaded image when available (framing small game icons cleanly instead of stretching),
+ * Displays an item's uploaded image when available (framing icons/square/portrait images compactly like RW3),
  * or falls back to matched in-game icons / CABAL Revolution artwork.
  */
 export default function ItemVisual({ src, name = '', category = '', size = 'md', className = '' }) {
+  const imgRef = useRef(null);
   const [failed, setFailed] = useState(false);
-  const [isSmallIcon, setIsSmallIcon] = useState(false);
+  // Default to framed compact mode so cached/small icons never flash huge while loading
+  const [compactIcon, setCompactIcon] = useState(true);
+
+  const measure = (img) => {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const maxSide = Math.max(w, h);
+    const ratio = w / h;
+    // Only wide landscape banners/screenshots (>420px wide and >=1.35 aspect) fill full area
+    const isWideBanner = maxSide > 420 && ratio >= 1.35;
+    setCompactIcon(!isWideBanner);
+  };
 
   useEffect(() => {
     setFailed(false);
-    setIsSmallIcon(false);
+    setCompactIcon(true);
+    if (imgRef.current?.complete) measure(imgRef.current);
   }, [src]);
 
   const theme = CATEGORY_THEME[category] || DEFAULT_THEME;
@@ -76,20 +90,15 @@ export default function ItemVisual({ src, name = '', category = '', size = 'md',
   const showImg = !!src && !failed;
 
   if (showImg) {
-    const onLoad = (e) => {
-      const img = e.currentTarget;
-      const maxSide = Math.max(img.naturalWidth || 0, img.naturalHeight || 0);
-      setIsSmallIcon(maxSide > 0 && maxSide <= 240);
-    };
-
     if (size === 'sm') {
       return (
         <div className={`relative overflow-hidden bg-ink-950 flex items-center justify-center ${className}`}>
           <img
+            ref={imgRef}
             src={src}
             alt={name || 'รูปสินค้า'}
             loading="lazy"
-            onLoad={onLoad}
+            onLoad={(e) => measure(e.currentTarget)}
             onError={() => setFailed(true)}
             className="max-h-full max-w-full object-contain p-0.5"
           />
@@ -99,7 +108,7 @@ export default function ItemVisual({ src, name = '', category = '', size = 'md',
 
     return (
       <div className={`relative overflow-hidden bg-gradient-to-br ${theme.bg} flex items-center justify-center ${className}`}>
-        {isSmallIcon && theme.art && (
+        {compactIcon && theme.art && (
           <>
             <img src={theme.art} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-20" />
             <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink-950/90 via-ink-900/55 to-ink-950/55" />
@@ -107,23 +116,25 @@ export default function ItemVisual({ src, name = '', category = '', size = 'md',
         )}
         <div aria-hidden className={`absolute h-24 w-24 rounded-full blur-2xl ${theme.glow}`} />
 
-        {isSmallIcon ? (
-          <div className={`relative rounded-xl border border-bone/20 bg-[#0e1420]/95 shadow-lg transition duration-500 group-hover:scale-105 ${size === 'lg' ? 'p-4' : 'p-3'}`}>
+        {compactIcon ? (
+          <div className={`relative rounded-xl border border-bone/20 bg-[#0e1420]/95 shadow-lg transition duration-500 group-hover:scale-105 ${size === 'lg' ? 'px-5 py-3.5' : 'px-3.5 py-2.5'}`}>
             <img
+              ref={imgRef}
               src={src}
               alt={name || 'รูปสินค้า'}
               loading="lazy"
-              onLoad={onLoad}
+              onLoad={(e) => measure(e.currentTarget)}
               onError={() => setFailed(true)}
-              className={`object-contain ${size === 'lg' ? 'max-h-28 max-w-44' : 'max-h-20 max-w-32'}`}
+              className={`object-contain ${size === 'lg' ? 'max-h-24 max-w-40' : 'max-h-14 max-w-24'}`}
             />
           </div>
         ) : (
           <img
+            ref={imgRef}
             src={src}
             alt={name || 'รูปสินค้า'}
             loading="lazy"
-            onLoad={onLoad}
+            onLoad={(e) => measure(e.currentTarget)}
             onError={() => setFailed(true)}
             className="relative max-h-full max-w-full object-contain p-2 transition duration-500 group-hover:scale-[1.03]"
           />
