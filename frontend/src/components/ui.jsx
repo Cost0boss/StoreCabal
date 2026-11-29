@@ -7,15 +7,16 @@ export function Badge({ status }) {
 }
 
 const VARIANTS = {
-  primary: 'bg-gradient-to-r from-arcane-600 to-arcane-500 hover:from-arcane-500 hover:to-arcane-400 text-white shadow-lg shadow-arcane-600/20 hover:shadow-arcane-500/30',
-  gold: 'bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-ink-950 font-semibold shadow-lg shadow-gold-500/10 hover:shadow-gold-500/25',
-  ghost: 'bg-ink-700 hover:bg-ink-600 text-slate-200 border border-ink-600',
-  danger: 'bg-rose-600/15 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30'
+  primary: 'bg-gradient-to-r from-arcane-600 to-arcane-500 hover:from-arcane-500 hover:to-arcane-400 text-white shadow-lg shadow-arcane-600/20 hover:shadow-arcane-500/35',
+  secondary: 'bg-ink-800 hover:bg-ink-700 text-slate-200 border border-bone/15 hover:border-bone/30',
+  gold: 'bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-ink-950 font-semibold shadow-lg shadow-gold-500/15 hover:shadow-gold-500/30',
+  ghost: 'bg-ink-700/90 hover:bg-ink-600 text-slate-200 border border-ink-600 hover:border-bone/20',
+  danger: 'bg-rose-600/15 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 hover:border-rose-400/50'
 };
 export function Button({ variant = 'primary', loading, className = '', children, disabled, ...rest }) {
   return (
     <button disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${VARIANTS[variant]} ${className}`} {...rest}>
+      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 ${VARIANTS[variant] || VARIANTS.primary} ${className}`} {...rest}>
       {loading && <Loader2 size={16} className="animate-spin" />}{children}
     </button>
   );
@@ -24,7 +25,7 @@ export function Button({ variant = 'primary', loading, className = '', children,
 /** delay = stagger step (0,1,2...) for the entrance animation */
 export function Card({ title, action, className = '', delay = 0, children }) {
   return (
-    <section className={`card animate-fade-up ${className}`} style={{ animationDelay: `${delay * 70}ms` }}>
+    <section className={`card animate-fade-up ${className}`} style={{ animationDelay: `${delay * 45}ms` }}>
       {(title || action) && (
         <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-ink-700">
           <h2 className="text-sm font-semibold text-slate-100">{title}</h2>{action}
@@ -35,7 +36,7 @@ export function Card({ title, action, className = '', delay = 0, children }) {
   );
 }
 
-export function useCountUp(target, ms = 800) {
+export function useCountUp(target, ms = 650) {
   const [v, setV] = useState(0);
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setV(target); return undefined; }
@@ -55,8 +56,8 @@ export function useCountUp(target, ms = 800) {
 export function Stat({ label, value, icon: Icon, tone = 'text-slate-100', delay = 0 }) {
   const shown = useCountUp(Number(value) || 0);
   return (
-    <div className="card card-hover p-4 flex items-center gap-3 animate-fade-up" style={{ animationDelay: `${delay * 70}ms` }}>
-      {Icon && <div className="p-2.5 rounded-lg bg-ink-700"><Icon size={20} className={tone} /></div>}
+    <div className="card card-hover p-4 flex items-center gap-3 animate-fade-up" style={{ animationDelay: `${delay * 45}ms` }}>
+      {Icon && <div className="p-2.5 rounded-lg bg-ink-700/90 border border-bone/10"><Icon size={20} className={tone} /></div>}
       <div><div className="text-xs text-slate-400">{label}</div><div className={`text-2xl font-bold tabular-nums ${tone}`}>{fmtNum(shown)}</div></div>
     </div>
   );
@@ -164,10 +165,10 @@ export function ToastProvider({ children }) {
       {children}
       <div className="fixed z-50 top-3 right-3 left-3 sm:left-auto sm:w-80 space-y-2 pointer-events-none">
         {items.map((t) => (
-          <div key={t.id} className={`animate-slide-in pointer-events-auto flex items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-xl ${t.type === 'ok' ? 'bg-emerald-950 border-emerald-600/40 text-emerald-200' : 'bg-rose-950 border-rose-600/40 text-rose-200'}`}>
-            {t.type === 'ok' ? <CheckCircle2 size={16} className="mt-0.5" /> : <AlertTriangle size={16} className="mt-0.5" />}
+          <div key={t.id} className={`animate-slide-in pointer-events-auto flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm shadow-2xl backdrop-blur-md ${t.type === 'ok' ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/90 border-rose-500/40 text-rose-200'}`}>
+            {t.type === 'ok' ? <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
             <span className="flex-1">{t.msg}</span>
-            <button onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))} aria-label="ปิด"><X size={14} /></button>
+            <button onClick={() => setItems((x) => x.filter((i) => i.id !== t.id))} aria-label="ปิด" className="opacity-70 hover:opacity-100 transition"><X size={14} /></button>
           </div>
         ))}
       </div>
@@ -178,14 +179,19 @@ export function ToastProvider({ children }) {
 export function Confirm({ open, title, body, confirmLabel = 'ยืนยัน', danger, loading, onConfirm, onCancel }) {
   useEffect(() => {
     if (!open) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e) => e.key === 'Escape' && onCancel();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onCancel]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={onCancel}>
-      <div className="card max-w-sm w-full p-5 animate-pop-in" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={onCancel}>
+      <div className="card max-w-sm w-full p-5 rounded-2xl animate-pop-in" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-semibold text-slate-100 mb-2">{title}</h3>
         <div className="text-sm text-slate-400 mb-5">{body}</div>
         <div className="flex justify-end gap-2">

@@ -7,12 +7,12 @@ export default function Layout({ tabs, active, onChange, onOpenStorefront, child
   return (
     <div className="min-h-screen flex">
       {/* desktop sidebar */}
-      <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-bone/10 bg-ink-900/80 backdrop-blur p-4 sticky top-0 h-screen animate-fade-in">
-        <div className="flex items-center gap-2 mb-6"><img src="./game/logo.webp" alt="CABAL Revolution" className="h-8 w-auto object-contain" /></div>
-        <nav className="space-y-1 flex-1 overflow-y-auto">
+      <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-bone/10 bg-ink-900/90 backdrop-blur-xl p-4 sticky top-0 h-screen animate-fade-in">
+        <div className="flex items-center gap-2 mb-6 px-1"><img src="./game/logo.webp" alt="CABAL Revolution" className="h-8 w-auto object-contain" /></div>
+        <nav className="space-y-1 flex-1 overflow-y-auto no-scrollbar">
           {tabs.map((t, i) => (
-            <button key={t.key} onClick={() => onChange(t.key)} style={{ animationDelay: `${i * 50}ms` }}
-              className={`group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 animate-fade-up ${active === t.key ? 'bg-arcane-600/20 text-arcane-400 border border-arcane-500/30 translate-x-1' : 'text-slate-400 hover:bg-ink-700 hover:text-slate-200 hover:translate-x-1 border border-transparent'}`}>
+            <button key={t.key} onClick={() => onChange(t.key)} style={{ animationDelay: `${i * 35}ms` }}
+              className={`group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 animate-fade-up ${active === t.key ? 'bg-arcane-600/20 text-arcane-400 border border-arcane-500/35 translate-x-1 shadow-sm shadow-arcane-600/15' : 'text-slate-400 hover:bg-ink-700/80 hover:text-slate-200 hover:translate-x-1 border border-transparent'}`}>
               <span className={`absolute left-0 top-1/2 -translate-y-1/2 w-1 rounded-r bg-gold-400 transition-all duration-300 ${active === t.key ? 'h-5 opacity-100' : 'h-0 opacity-0'}`} />
               <t.icon size={18} className="transition-transform duration-200 group-hover:scale-110" />{t.label}
             </button>
@@ -52,7 +52,7 @@ export default function Layout({ tabs, active, onChange, onOpenStorefront, child
         </main>
 
         {/* mobile bottom nav */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-ink-900/95 backdrop-blur border-t border-ink-700 flex overflow-x-auto">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-ink-900/95 backdrop-blur-xl border-t border-ink-700 flex overflow-x-auto no-scrollbar">
           {tabs.map((t) => (
             <button key={t.key} onClick={() => onChange(t.key)}
               className={`relative flex-1 min-w-[64px] flex flex-col items-center gap-0.5 py-2 text-[10px] transition active:scale-90 ${active === t.key ? 'text-arcane-400' : 'text-slate-500'}`}>

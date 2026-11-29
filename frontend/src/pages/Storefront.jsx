@@ -44,6 +44,13 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
   const stats = { ...rawStats, server: fmtGame(rawStats.server) };
 
   useEffect(() => {
+    if (!lightbox && !detail) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [lightbox, detail]);
+
+  useEffect(() => {
     if (!lightbox) return;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -87,7 +94,7 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-ink-700/90 bg-ink-900/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-ink-700/90 bg-ink-900/85 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img src="./game/logo.webp" alt="CABAL Revolution" className="h-9 sm:h-10 w-auto object-contain shrink-0 drop-shadow-[0_2px_10px_rgba(230,75,34,0.35)]" />
@@ -153,19 +160,29 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="ค้นหาชื่อไอเทม, รุ่น เช่น EX 2, +12..."
-                  className="!pl-9"
+                  className="!pl-9 !pr-8"
                 />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="ล้างคำค้นหา"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:text-slate-100 hover:bg-ink-700 transition"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 md:pb-0 md:flex-wrap">
                 {categories.map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setCat(c)}
-                    className={`px-3 py-1 rounded-full text-xs border transition active:scale-95 ${
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs border transition-all duration-200 active:scale-95 ${
                       cat === c
-                        ? 'bg-arcane-600/25 border-arcane-500/40 text-arcane-400 font-semibold'
-                        : 'border-ink-600 text-slate-400 hover:text-slate-200'
+                        ? 'bg-arcane-600/25 border-arcane-500/50 text-arcane-400 font-semibold shadow-sm shadow-arcane-600/20'
+                        : 'border-ink-600 text-slate-400 hover:text-slate-200 hover:border-bone/25'
                     }`}
                   >
                     {c === 'ALL' ? 'ทั้งหมด' : c}
@@ -174,10 +191,10 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                 <button
                   type="button"
                   onClick={() => setOnlyInStock((v) => !v)}
-                  className={`ml-auto md:ml-2 px-3 py-1 rounded-full text-xs border transition active:scale-95 ${
+                  className={`shrink-0 ml-auto md:ml-2 px-3 py-1 rounded-full text-xs border transition-all duration-200 active:scale-95 ${
                     onlyInStock
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold'
-                      : 'border-ink-600 text-slate-400 hover:text-slate-200'
+                      ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300 font-semibold shadow-sm shadow-emerald-500/15'
+                      : 'border-ink-600 text-slate-400 hover:text-slate-200 hover:border-bone/25'
                   }`}
                 >
                   {onlyInStock ? '✓ เฉพาะพร้อมส่ง' : 'เฉพาะพร้อมส่ง'}
@@ -187,7 +204,14 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
 
             {/* Product Grid */}
             {!filtered.length ? (
-              <div className="card p-6"><Empty>ไม่พบไอเทมที่ตรงกับการค้นหา</Empty></div>
+              <div className="card p-8 text-center space-y-3 animate-fade-in">
+                <p className="text-sm text-slate-400">ไม่พบไอเทมที่ตรงกับการค้นหา</p>
+                {(query || cat !== 'ALL' || onlyInStock) && (
+                  <Button variant="secondary" className="!px-3.5 !py-1.5 text-xs" onClick={() => { setQuery(''); setCat('ALL'); setOnlyInStock(false); }}>
+                    ล้างตัวกรองทั้งหมด
+                  </Button>
+                )}
+              </div>
             ) : (
               <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filtered.map((it, idx) => {
@@ -199,8 +223,8 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                     <article
                       key={it.item_id}
                       onClick={() => setDetail(it)}
-                      style={{ animationDelay: `${Math.min(idx, 9) * 45}ms` }}
-                      className={`group card card-hover overflow-hidden flex flex-col cursor-pointer animate-fade-up ${!inStock ? 'opacity-75' : ''}`}
+                      style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
+                      className={`group card card-hover overflow-hidden flex flex-col cursor-pointer animate-fade-up ${!inStock ? 'opacity-75 hover:opacity-95' : ''}`}
                     >
                       <div className="relative aspect-[16/10] border-b border-ink-700 overflow-hidden">
                         <ItemVisual src={it.image_url} name={it.item_name} category={it.category} className="h-full w-full" />
@@ -331,16 +355,17 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                       key={m.media_id || idx}
                       type="button"
                       onClick={() => setLightbox({ items: creditMedia, index: idx })}
-                      className="card overflow-hidden text-left group hover:border-emerald-500/50 transition"
+                      style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
+                      className="card card-hover overflow-hidden text-left group hover:!border-emerald-500/50 animate-fade-up"
                     >
                       <div className="relative aspect-[4/3] bg-ink-950 flex items-center justify-center overflow-hidden">
                         <img
                           src={m.image_url}
                           alt={m.title || 'เครดิตร้าน'}
                           loading="lazy"
-                          className="w-full h-full object-contain p-1 group-hover:scale-[1.03] transition duration-300"
+                          className="w-full h-full object-contain p-1 group-hover:scale-[1.04] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
                         />
-                        <span className="absolute bottom-2 right-2 rounded-full bg-ink-950/80 border border-ink-600 p-1.5 text-slate-300 opacity-0 group-hover:opacity-100 transition">
+                        <span className="absolute bottom-2 right-2 rounded-full bg-ink-950/85 border border-ink-600 p-1.5 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
                           <Maximize2 size={12} />
                         </span>
                       </div>
@@ -386,13 +411,13 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
         const active = lightbox.items[lightbox.index];
         const hasMultiple = lightbox.items.length > 1;
         return (
-          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setLightbox(null)}>
-            <div className="relative max-w-4xl w-full card overflow-hidden animate-pop-in" onClick={(e) => e.stopPropagation()}>
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in" onClick={() => setLightbox(null)}>
+            <div className="relative max-w-4xl w-full card rounded-2xl overflow-hidden animate-pop-in" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
                 aria-label="ปิดรูปภาพ"
-                className="absolute top-3 right-3 z-10 rounded-full bg-ink-950/80 hover:bg-ink-800 border border-ink-600 p-2 text-slate-200 transition"
+                className="absolute top-3 right-3 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2 text-slate-200 transition active:scale-90"
               >
                 <X size={18} />
               </button>
@@ -406,7 +431,7 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                       index: (prev.index - 1 + prev.items.length) % prev.items.length,
                     })}
                     aria-label="รูปก่อนหน้า"
-                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition active:scale-90"
                   >
                     <ChevronLeft size={20} />
                   </button>
@@ -417,7 +442,7 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                       index: (prev.index + 1) % prev.items.length,
                     })}
                     aria-label="รูปถัดไป"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition active:scale-90"
                   >
                     <ChevronRight size={20} />
                   </button>
@@ -425,7 +450,7 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
               )}
 
               <div className="bg-ink-950 flex items-center justify-center max-h-[75vh]">
-                <img src={active.image_url} alt={active.title || 'รูปภาพ'} className="max-h-[75vh] w-auto object-contain" />
+                <img key={`${lightbox.index}-${active.image_url}`} src={active.image_url} alt={active.title || 'รูปภาพ'} className="max-h-[75vh] w-auto object-contain animate-fade-in" />
               </div>
 
               {(active.title || active.caption || hasMultiple) && (
@@ -512,8 +537,8 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={onClose}>
-      <div className="card max-w-lg w-full max-h-[90vh] overflow-y-auto animate-pop-in shadow-2xl" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in" onClick={onClose}>
+      <div className="card rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto no-scrollbar animate-pop-in shadow-2xl" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="relative aspect-[16/9] bg-ink-950 border-b border-ink-700">
           <ItemVisual src={item.image_url} name={item.item_name} category={item.category} size="lg" className="h-full w-full" />
           <button type="button" onClick={onClose} aria-label="ปิด"
