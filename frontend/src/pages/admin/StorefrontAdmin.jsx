@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react';
-import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Save, Store, X, ExternalLink } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Save, Store, X, ExternalLink, ShieldCheck, Upload, Loader2 } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { Button, Card, Confirm, Empty, ErrorBox, Field, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import ImagePicker from '../../components/ImagePicker.jsx';
+import { compressImage } from '../../utils/image.js';
 
-const BLANK_MEDIA = { media_id: '', title: '', caption: '', tag: 'สินค้าแนะนำ', image_url: '', sort_order: 1, is_active: true };
+const BLANK_MEDIA = { media_id: '', title: '', caption: '', tag: 'Credit', image_url: '', sort_order: 1, is_active: true };
 
 export default function StorefrontAdmin({ onPreviewStorefront }) {
   const toast = useToast();
+  const multiRef = useRef(null);
   const mediaReq = useAsync(() => api.mediaList(), []);
   const catalogReq = useAsync(() => api.publicCatalog(), []);
 
   const [form, setForm] = useState(BLANK_MEDIA);
   const [busyMedia, setBusyMedia] = useState(false);
+  const [batchProgress, setBatchProgress] = useState('');
+  const [dragMulti, setDragMulti] = useState(false);
   const [delTarget, setDelTarget] = useState(null);
 
   const [cfg, setCfg] = useState({
@@ -37,12 +41,46 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
       media_id: m.media_id,
       title: m.title || '',
       caption: m.caption || '',
-      tag: m.tag || '',
+      tag: m.tag || 'Credit',
       image_url: m.image_url || '',
       sort_order: m.sort_order ?? 0,
       is_active: !!m.is_active
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleMultiFiles = async (fileList) => {
+    const files = [...(fileList || [])].filter((f) => f.type?.startsWith('image/'));
+    if (!files.length) { toast('กรุณาเลือกไฟล์รูปภาพ', 'err'); return; }
+    setBusyMedia(true);
+    let ok = 0;
+    const baseOrder = mediaList.length;
+    try {
+      for (let i = 0; i < files.length; i++) {
+        setBatchProgress(`กำลังอัปโหลดรูปเครดิต ${i + 1} / ${files.length}...`);
+        const f = files[i];
+        const compressed = await compressImage(f, { maxDim: 960, quality: 0.78 });
+        const cleanTitle = f.name.replace(/\.[^.]+$/, '').slice(0, 80) || `เครดิตร้าน #${baseOrder + i + 1}`;
+        await api.mediaUpsert({
+          title: cleanTitle,
+          caption: '',
+          tag: 'Credit',
+          image_url: compressed.dataUrl,
+          sort_order: baseOrder + i + 1,
+          is_active: true
+        });
+        ok++;
+      }
+      toast(`เพิ่มรูปเครดิต ${ok} รูปเรียบร้อยแล้ว`);
+      mediaReq.reload();
+    } catch (x) {
+      toast(ok > 0 ? `เพิ่มแล้ว ${ok} รูป แต่หยุดที่รูปถัดไป: ${x.message}` : x.message, 'err');
+      if (ok > 0) mediaReq.reload();
+    } finally {
+      setBusyMedia(false);
+      setBatchProgress('');
+      if (multiRef.current) multiRef.current.value = '';
+    }
   };
 
   const saveMedia = async (e) => {
@@ -51,7 +89,7 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
     setBusyMedia(true);
     try {
       await api.mediaUpsert({ ...form, media_id: form.media_id || undefined });
-      toast(isEdit ? 'อัปเดตรูปโชว์หน้าร้านแล้ว' : 'เพิ่มรูปโชว์หน้าร้านแล้ว');
+      toast(isEdit ? 'อัปเดตรูปเครดิตแล้ว' : 'เพิ่มรูปเครดิตแล้ว');
       setForm(BLANK_MEDIA);
       mediaReq.reload();
     } catch (x) { toast(x.message, 'err'); } finally { setBusyMedia(false); }
@@ -70,7 +108,7 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
     setBusyMedia(true);
     try {
       await api.mediaDelete(delTarget.media_id);
-      toast('ลบรูปโชว์แล้ว');
+      toast('ลบรูปเครดิตแล้ว');
       if (form.media_id === delTarget.media_id) setForm(BLANK_MEDIA);
       setDelTarget(null);
       mediaReq.reload();
@@ -91,8 +129,10 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-bold text-slate-100">จัดการหน้าร้าน & รูปโชว์สินค้า</h1>
-          <p className="text-xs text-slate-500">อัปโหลดรูปโชว์สินค้า สเตตัสไอเทม หรือแบนเนอร์ประกอบให้ลูกค้าขาจรดูไม่โล่ง</p>
+          <h1 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+            <ShieldCheck size={20} className="text-emerald-300" />จัดการรูปเครดิตร้าน & ช่องทางติดต่อ
+          </h1>
+          <p className="text-xs text-slate-500">อัปโหลดสลิป รีวิวส่งของ หรือภาพเครดิตการซื้อขายให้ลูกค้าขาจรดูความน่าเชื่อถือบนหน้าร้าน</p>
         </div>
         {onPreviewStorefront && (
           <Button variant="gold" onClick={onPreviewStorefront} className="shrink-0">
@@ -102,64 +142,101 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
       </div>
 
       <div className="grid lg:grid-cols-[370px_1fr] gap-4 items-start">
-        {/* Upload / Edit Showcase Form */}
-        <Card
-          title={isEdit ? 'แก้ไขรูปโชว์สินค้า' : 'เพิ่มรูปโชว์สินค้า / รูปประกอบ'}
-          action={isEdit && <button type="button" onClick={resetForm} className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"><X size={13} />ยกเลิก</button>}
-        >
-          <form onSubmit={saveMedia} className="space-y-3">
-            <ImagePicker
-              label="รูปภาพโชว์สินค้า / แบนเนอร์"
-              value={form.image_url}
-              onChange={(image_url) => setForm({ ...form, image_url })}
-              maxDim={960}
-              aspectClass="aspect-[16/9]"
-              hint="แนะนำรูปแนวนอน 16:9 (เช่น สเตตัสไอเทมในเกม หรือแบนเนอร์ร้าน)"
-            />
-            <Field label="หัวข้อรูปภาพ">
-              <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required maxLength={120} placeholder="เช่น รถ RW3 EX 2 +12 พร้อมโอน" />
-            </Field>
-            <Field label="คำบรรยายสั้น (ไม่บังคับ)">
-              <textarea rows={2} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} maxLength={240} placeholder="รายละเอียดเพิ่มเติมที่แสดงบนรูป" />
-            </Field>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Field label="ป้ายกำกับ (Tag)">
-                <input value={form.tag} onChange={(e) => setForm({ ...form, tag: e.target.value })} maxLength={40} placeholder="สินค้าแนะนำ" />
-              </Field>
-              <Field label="ลำดับการแสดง">
-                <input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />
-              </Field>
-            </div>
-            <label className="flex items-center gap-2 !mb-0 cursor-pointer text-sm text-slate-300">
-              <input type="checkbox" className="!w-4" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
-              แสดงบนหน้าร้านทันที
-            </label>
-            <div className="flex gap-2">
-              {isEdit && <Button type="button" variant="ghost" onClick={resetForm} className="flex-1">ยกเลิก</Button>}
-              <Button type="submit" variant={isEdit ? 'gold' : 'primary'} loading={busyMedia} className="flex-1">
-                {isEdit ? <><Save size={16} />บันทึกการแก้ไข</> : <><ImagePlus size={16} />เพิ่มรูปโชว์</>}
-              </Button>
-            </div>
-          </form>
-        </Card>
-
-        {/* Showcase Gallery List */}
         <div className="space-y-4">
-          <Card title={`รูปโชว์หน้าร้าน (${mediaList.length})`} delay={1}>
+          {/* Quick multi-upload Credit card */}
+          <Card title="อัปโหลดรูปเครดิตด่วน (หลายรูปพร้อมกัน)">
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragMulti(true); }}
+              onDragLeave={() => setDragMulti(false)}
+              onDrop={(e) => { e.preventDefault(); setDragMulti(false); handleMultiFiles(e.dataTransfer?.files); }}
+              onClick={() => !busyMedia && multiRef.current?.click()}
+              className={`cursor-pointer rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${
+                dragMulti
+                  ? 'border-emerald-400 bg-emerald-500/15'
+                  : 'border-ink-600 bg-ink-900/40 hover:border-gold-400/50 hover:bg-ink-800/70'
+              }`}
+            >
+              <input
+                ref={multiRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => handleMultiFiles(e.target.files)}
+              />
+              {batchProgress ? (
+                <div className="flex items-center justify-center gap-2 text-xs text-gold-400">
+                  <Loader2 size={16} className="animate-spin" />{batchProgress}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <Upload size={22} className="mx-auto text-gold-400" />
+                  <div className="text-xs font-semibold text-slate-200">คลิกเลือกรูป หรือลากรูปเครดิตมาวาง</div>
+                  <div className="text-[11px] text-slate-500">เลือกได้หลายรูปพร้อมกัน ระบบย่อและบันทึกลงหน้าร้านทันที</div>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Upload / Edit Single Credit Form */}
+          <Card
+            title={isEdit ? 'แก้ไขรูปเครดิต' : 'เพิ่มรูปเครดิต (กำหนดหัวข้อเอง)'}
+            action={isEdit && <button type="button" onClick={resetForm} className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"><X size={13} />ยกเลิก</button>}
+          >
+            <form onSubmit={saveMedia} className="space-y-3">
+              <ImagePicker
+                label="รูปเครดิต / รีวิว / สลิปส่งของ"
+                value={form.image_url}
+                onChange={(image_url) => setForm({ ...form, image_url })}
+                maxDim={960}
+                aspectClass="aspect-[4/3]"
+                hint="รองรับทั้งรูปแนวตั้ง (แชท/สลิป) และแนวนอน (ส่งของในเกม)"
+              />
+              <Field label="หัวข้อเครดิต">
+                <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required maxLength={120} placeholder="เช่น เครดิตส่งรถ RW3 +12" />
+              </Field>
+              <Field label="รายละเอียดเพิ่มเติม (ไม่บังคับ)">
+                <textarea rows={2} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} maxLength={240} placeholder="เช่น ปิดงานไวภายใน 5 นาที ขอบคุณลูกค้าครับ" />
+              </Field>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="ป้ายกำกับ (Tag)">
+                  <input value={form.tag} onChange={(e) => setForm({ ...form, tag: e.target.value })} maxLength={40} placeholder="Credit" />
+                </Field>
+                <Field label="ลำดับการแสดง">
+                  <input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: Number(e.target.value) })} />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 !mb-0 cursor-pointer text-sm text-slate-300">
+                <input type="checkbox" className="!w-4" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
+                แสดงบนหน้าร้านทันที
+              </label>
+              <div className="flex gap-2">
+                {isEdit && <Button type="button" variant="ghost" onClick={resetForm} className="flex-1">ยกเลิก</Button>}
+                <Button type="submit" variant={isEdit ? 'gold' : 'primary'} loading={busyMedia && !batchProgress} className="flex-1">
+                  {isEdit ? <><Save size={16} />บันทึกการแก้ไข</> : <><ImagePlus size={16} />เพิ่มรูปเครดิต</>}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+
+        {/* Credit Gallery List */}
+        <div className="space-y-4">
+          <Card title={`รูปเครดิตร้านทั้งหมด (${mediaList.length})`} delay={1}>
             {!mediaList.length ? (
-              <Empty>ยังไม่มีรูปโชว์สินค้า อัปโหลดทางซ้ายเพื่อให้หน้าร้านดูน่าสนใจขึ้น</Empty>
+              <Empty>ยังไม่มีรูปเครดิต อัปโหลดทางซ้ายเพื่อแสดงบนหน้าร้านให้ลูกค้าเห็น</Empty>
             ) : (
               <div className="grid sm:grid-cols-2 gap-3">
                 {mediaList.map((m) => (
                   <div key={m.media_id} className={`rounded-xl border border-ink-600 bg-ink-900/50 overflow-hidden flex flex-col ${m.is_active ? '' : 'opacity-55'}`}>
-                    <div className="relative aspect-[16/9] bg-ink-950">
-                      <img src={m.image_url} alt={m.title} className="h-full w-full object-cover" />
+                    <div className="relative aspect-[4/3] bg-ink-950 flex items-center justify-center">
+                      <img src={m.image_url} alt={m.title} className="max-h-full max-w-full object-contain p-1" />
                       {m.tag && (
-                        <span className="absolute top-2 left-2 rounded-full bg-ink-950/80 border border-gold-500/40 px-2 py-0.5 text-[10px] font-semibold text-gold-400">
+                        <span className="absolute top-2 left-2 rounded-full bg-ink-950/85 border border-emerald-500/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                           {m.tag}
                         </span>
                       )}
-                      <span className="absolute top-2 right-2 rounded-full bg-ink-950/80 border border-ink-600 px-2 py-0.5 text-[10px] text-slate-300 tabular-nums">
+                      <span className="absolute top-2 right-2 rounded-full bg-ink-950/85 border border-ink-600 px-2 py-0.5 text-[10px] text-slate-300 tabular-nums">
                         #{m.sort_order}
                       </span>
                     </div>
@@ -184,8 +261,8 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
             )}
           </Card>
 
-          {/* Storefront Text & Contact Settings */}
-          <Card title={<span className="flex items-center gap-2"><Store size={15} className="text-gold-400" />ข้อความต้อนรับ & ช่องทางติดต่อหน้าร้าน</span>} delay={2}>
+          {/* Storefront Contact Settings */}
+          <Card title={<span className="flex items-center gap-2"><Store size={15} className="text-gold-400" />ชื่อร้าน & ช่องทางติดต่อหน้าร้าน</span>} delay={2}>
             <form onSubmit={saveSettings} className="space-y-3">
               <div className="grid sm:grid-cols-2 gap-3">
                 <Field label="ชื่อร้าน (แสดงบนหน้าร้าน)">
@@ -195,9 +272,6 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
                   <input value={cfg.shop_subtitle} onChange={(e) => setCfg({ ...cfg, shop_subtitle: e.target.value })} maxLength={200} />
                 </Field>
               </div>
-              <Field label="ประกาศ / วิธีสั่งซื้อสำหรับลูกค้าขาจร">
-                <input value={cfg.notice_text} onChange={(e) => setCfg({ ...cfg, notice_text: e.target.value })} maxLength={300} />
-              </Field>
               <div className="grid sm:grid-cols-3 gap-3">
                 <Field label="Facebook (ลิงก์หรือชื่อเพจ)">
                   <input value={cfg.contact_facebook} onChange={(e) => setCfg({ ...cfg, contact_facebook: e.target.value })} placeholder="https://fb.me/..." />
@@ -221,7 +295,7 @@ export default function StorefrontAdmin({ onPreviewStorefront }) {
         open={!!delTarget}
         danger
         loading={busyMedia}
-        title="ลบรูปโชว์สินค้า"
+        title="ลบรูปเครดิต"
         confirmLabel="ลบรูป"
         onCancel={() => setDelTarget(null)}
         onConfirm={confirmDelete}

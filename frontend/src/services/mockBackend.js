@@ -18,39 +18,7 @@ const DEFAULT_SETTINGS = {
 };
 
 function defaultMedia() {
-  const ts = now();
-  return [
-    {
-      media_id: 'M-DEMO1',
-      title: 'CABAL Revolution · สินค้าพร้อมส่ง',
-      caption: 'เช็กจำนวน +11 / +12 ที่มีในคิวตอนนี้ได้ทันที สินค้าอัปเดตตรงจากคลัง',
-      tag: 'CABAL Revolution',
-      image_url: './game/kv1.webp',
-      sort_order: 1,
-      is_active: true,
-      created_at: ts
-    },
-    {
-      media_id: 'M-DEMO2',
-      title: 'Alz · Core · ใบกันแตก · รถ RW3',
-      caption: 'รวมสต็อกผู้ฝากขายหลายร้านในที่เดียว พร้อมโอนในเกมทันทีหลังยืนยันออเดอร์',
-      tag: 'สินค้าแนะนำ',
-      image_url: './game/feature1.webp',
-      sort_order: 2,
-      is_active: true,
-      created_at: ts
-    },
-    {
-      media_id: 'M-DEMO3',
-      title: 'เตรียมพร้อมลุย Mission War',
-      caption: 'แอดมินสามารถอัปโหลดภาพแคปหน้าจอไอเทม หรือแบนเนอร์โปรโมชั่นมาเพิ่มได้ในเมนู "หน้าร้าน"',
-      tag: 'Mission War',
-      image_url: './game/kv2.webp',
-      sort_order: 3,
-      is_active: true,
-      created_at: ts
-    }
-  ];
+  return [];
 }
 
 function seed() {

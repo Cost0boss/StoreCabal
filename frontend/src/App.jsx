@@ -31,7 +31,7 @@ const ADMIN_TABS = [
   { key: 'fifo', label: 'คิวขาย', icon: Swords, view: Fulfillment },
   { key: 'orders', label: 'ออเดอร์', icon: ClipboardList, view: Orders },
   { key: 'items', label: 'ไอเทม', icon: Database, view: MasterItems },
-  { key: 'storefront', label: 'หน้าร้าน', icon: Store, view: StorefrontAdmin },
+  { key: 'storefront', label: 'เครดิต/หน้าร้าน', icon: Store, view: StorefrontAdmin },
   { key: 'users', label: 'ผู้ใช้', icon: Users, view: UsersAdmin },
   { key: 'logs', label: 'Log', icon: ScrollText, view: Logs },
   { key: 'me', label: 'บัญชี', icon: UserCircle, view: Account }

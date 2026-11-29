@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  LogIn, RefreshCw, Search, Maximize2, X, Copy, Check, MessageCircle, ArrowLeft
+  LogIn, RefreshCw, Search, Maximize2, X, Copy, Check, MessageCircle, ArrowLeft,
+  ShieldCheck, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { api, IS_MOCK } from '../services/api.js';
 import { Button, Empty, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../components/ui.jsx';
@@ -33,13 +34,35 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('ALL');
   const [onlyInStock, setOnlyInStock] = useState(false);
-  const [lightbox, setLightbox] = useState(null); // { image_url, title, caption, tag }
+  const [lightbox, setLightbox] = useState(null); // { items: [{ image_url, title, caption, tag }], index: 0 }
   const [detail, setDetail] = useState(null);     // item object
 
   const items = data?.items || [];
+  const creditMedia = data?.media || [];
   const settings = data?.settings || {};
   const rawStats = data?.stats || { total_available: 0, item_types_in_stock: 0, total_items: 0, server: 'CABAL Revolution' };
   const stats = { ...rawStats, server: fmtGame(rawStats.server) };
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setLightbox(null);
+      } else if (e.key === 'ArrowLeft' && lightbox.items.length > 1) {
+        setLightbox((prev) => prev && {
+          ...prev,
+          index: (prev.index - 1 + prev.items.length) % prev.items.length,
+        });
+      } else if (e.key === 'ArrowRight' && lightbox.items.length > 1) {
+        setLightbox((prev) => prev && {
+          ...prev,
+          index: (prev.index + 1) % prev.items.length,
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox]);
 
   const categories = useMemo(() => {
     const set = new Set();
@@ -80,6 +103,16 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {creditMedia.length > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() => document.getElementById('credit-gallery')?.scrollIntoView({ behavior: 'smooth' })}
+                className="!px-3 !py-1.5 text-xs !border-emerald-500/35 !text-emerald-300 hover:!bg-emerald-500/10"
+              >
+                <ShieldCheck size={14} />
+                <span>เครดิตร้าน ({creditMedia.length})</span>
+              </Button>
+            )}
             <Button variant="ghost" onClick={reload} loading={loading} className="!px-3 !py-1.5 text-xs">
               <RefreshCw size={14} /><span className="hidden sm:inline">รีเฟรช</span>
             </Button>
@@ -258,6 +291,62 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
                 })}
               </section>
             )}
+
+            {creditMedia.length > 0 && (
+              <section id="credit-gallery" className="pt-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck size={18} className="text-emerald-400 shrink-0" />
+                    <div>
+                      <h2 className="text-base sm:text-lg font-extrabold text-slate-100">
+                        เครดิตร้าน / รีวิวส่งของจริง ({creditMedia.length})
+                      </h2>
+                      <p className="text-xs text-slate-400">คลิกที่รูปเพื่อดูภาพขนาดเต็ม</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {creditMedia.map((m, idx) => (
+                    <button
+                      key={m.media_id || idx}
+                      type="button"
+                      onClick={() => setLightbox({ items: creditMedia, index: idx })}
+                      className="card overflow-hidden text-left group hover:border-emerald-500/50 transition"
+                    >
+                      <div className="relative aspect-[4/3] bg-ink-950 flex items-center justify-center overflow-hidden">
+                        <img
+                          src={m.image_url}
+                          alt={m.title || 'เครดิตร้าน'}
+                          loading="lazy"
+                          className="w-full h-full object-contain p-1 group-hover:scale-[1.03] transition duration-300"
+                        />
+                        <span className="absolute bottom-2 right-2 rounded-full bg-ink-950/80 border border-ink-600 p-1.5 text-slate-300 opacity-0 group-hover:opacity-100 transition">
+                          <Maximize2 size={12} />
+                        </span>
+                      </div>
+                      {(m.title || m.caption || m.tag) && (
+                        <div className="px-3 py-2 border-t border-ink-700/70 space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            {m.tag && (
+                              <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 shrink-0">
+                                {m.tag}
+                              </span>
+                            )}
+                            <p className="text-xs font-semibold text-slate-100 truncate">
+                              {m.title || 'เครดิตร้าน'}
+                            </p>
+                          </div>
+                          {m.caption && (
+                            <p className="text-[11px] text-slate-400 truncate">{m.caption}</p>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
       </main>
@@ -267,36 +356,83 @@ export default function Storefront({ onLoginClick, onBackToPortal, isLoggedIn = 
         item={detail}
         settings={settings}
         onClose={() => setDetail(null)}
-        onZoom={(item) => setLightbox({ image_url: item.image_url, title: item.item_name, caption: item.description, tag: item.category })}
+        onZoom={(item) => setLightbox({
+          items: [{ image_url: item.image_url, title: item.item_name, caption: item.description, tag: item.category }],
+          index: 0,
+        })}
       />
 
       {/* Lightbox Modal */}
-      {lightbox && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setLightbox(null)}>
-          <div className="relative max-w-4xl w-full card overflow-hidden animate-pop-in" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setLightbox(null)}
-              aria-label="ปิดรูปภาพ"
-              className="absolute top-3 right-3 z-10 rounded-full bg-ink-950/80 hover:bg-ink-800 border border-ink-600 p-2 text-slate-200 transition"
-            >
-              <X size={18} />
-            </button>
-            <div className="bg-ink-950 flex items-center justify-center max-h-[75vh]">
-              <img src={lightbox.image_url} alt={lightbox.title} className="max-h-[75vh] w-auto object-contain" />
-            </div>
-            {(lightbox.title || lightbox.caption) && (
-              <div className="p-4 border-t border-ink-700">
-                <div className="flex items-center gap-2">
-                  {lightbox.tag && <span className="rounded-full bg-gold-500/15 border border-gold-500/30 px-2 py-0.5 text-[10px] font-semibold text-gold-400">{lightbox.tag}</span>}
-                  <h3 className="font-bold text-slate-100">{lightbox.title}</h3>
-                </div>
-                {lightbox.caption && <p className="text-xs text-slate-400 mt-1">{lightbox.caption}</p>}
+      {lightbox?.items?.[lightbox.index] && (() => {
+        const active = lightbox.items[lightbox.index];
+        const hasMultiple = lightbox.items.length > 1;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={() => setLightbox(null)}>
+            <div className="relative max-w-4xl w-full card overflow-hidden animate-pop-in" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                aria-label="ปิดรูปภาพ"
+                className="absolute top-3 right-3 z-10 rounded-full bg-ink-950/80 hover:bg-ink-800 border border-ink-600 p-2 text-slate-200 transition"
+              >
+                <X size={18} />
+              </button>
+
+              {hasMultiple && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setLightbox((prev) => prev && {
+                      ...prev,
+                      index: (prev.index - 1 + prev.items.length) % prev.items.length,
+                    })}
+                    aria-label="รูปก่อนหน้า"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightbox((prev) => prev && {
+                      ...prev,
+                      index: (prev.index + 1) % prev.items.length,
+                    })}
+                    aria-label="รูปถัดไป"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 rounded-full bg-ink-950/85 hover:bg-ink-800 border border-ink-600 p-2.5 text-slate-100 transition"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                </>
+              )}
+
+              <div className="bg-ink-950 flex items-center justify-center max-h-[75vh]">
+                <img src={active.image_url} alt={active.title || 'รูปภาพ'} className="max-h-[75vh] w-auto object-contain" />
               </div>
-            )}
+
+              {(active.title || active.caption || hasMultiple) && (
+                <div className="p-4 border-t border-ink-700 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      {active.tag && (
+                        <span className="rounded-full bg-gold-500/15 border border-gold-500/30 px-2 py-0.5 text-[10px] font-semibold text-gold-400">
+                          {active.tag}
+                        </span>
+                      )}
+                      {active.title && <h3 className="font-bold text-slate-100">{active.title}</h3>}
+                    </div>
+                    {active.caption && <p className="text-xs text-slate-400 mt-1">{active.caption}</p>}
+                  </div>
+                  {hasMultiple && (
+                    <span className="text-xs font-mono text-slate-400 shrink-0">
+                      {lightbox.index + 1} / {lightbox.items.length}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
