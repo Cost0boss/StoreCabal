@@ -528,10 +528,10 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopied(true);
-      toast('คัดลอกข้อความสั่งซื้อแล้ว ส่งให้แอดมินได้เลย');
+      toast('คัดลอกข้อความสั่งซื้อแล้ว ส่งให้พ่อค้าได้เลย');
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      toast('คัดลอกไม่สำเร็จ กรุณาแคปหน้าจอส่งแอดมิน', 'err');
+      toast('คัดลอกไม่สำเร็จ กรุณาแคปหน้าจอส่งพ่อค้า', 'err');
     }
   };
 
@@ -576,7 +576,7 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
             {unitPrice > 0 ? (
               <span className="font-bold text-gold-400 tabular-nums">฿{fmtPrice(unitPrice)} / {unit}</span>
             ) : (
-              <span className="text-xs text-slate-400">ทักสอบถามราคากับแอดมิน</span>
+              <span className="text-xs text-slate-400">ทักสอบถามราคากับพ่อค้า</span>
             )}
           </div>
 
@@ -646,7 +646,7 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
                 </div>
               )}
               <Button variant="gold" className="w-full" onClick={copyOrder}>
-                {copied ? <><Check size={16} />คัดลอกข้อความสั่งซื้อแล้ว!</> : <><Copy size={16} />คัดลอกข้อความสั่งซื้อส่งแอดมิน</>}
+                {copied ? <><Check size={16} />คัดลอกข้อความสั่งซื้อแล้ว!</> : <><Copy size={16} />คัดลอกข้อความสั่งซื้อส่งพ่อค้า</>}
               </Button>
             </div>
           )}
