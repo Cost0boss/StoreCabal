@@ -1122,11 +1122,10 @@ var Service = {
     return { updated: uids, status: to };
   },
 
-  /* ---------- public storefront (walk-in customers, no auth) ---------- */
+  /* ---------- public storefront (walk-in customers, no auth, zero supplier PII) ---------- */
   publicCatalog: function () {
     var items = Db.all('Master_Items').filter(function (i) { return i.is_active; }).map(stripRow_);
     var avail = Db.all('Stock_Items').filter(function (s) { return s.status === STATUS.AVAILABLE; });
-    var users = indexBy_(Db.all('Users'), 'user_id');
     var baseMap = {};
     items.forEach(function (it) { baseMap[it.item_id] = Number(it.base_price) || 0; });
 
@@ -1141,9 +1140,8 @@ var Service = {
       var v = vmap[k] = vmap[k] || { variant: s.custom_note || '', count: 0, _prices: [], _offers: {} };
       v.count++;
       if (eff > 0) v._prices.push(eff);
-      var ok = s.supplier_id + '|' + eff;
-      var u = users[s.supplier_id];
-      var o = v._offers[ok] = v._offers[ok] || { supplier_id: s.supplier_id, shop_name: u ? u.shop_name : s.supplier_id, price: eff, count: 0 };
+      var ok = String(eff);
+      var o = v._offers[ok] = v._offers[ok] || { price: eff, count: 0 };
       o.count++;
     });
     var bounds = function (arr, fallback) {

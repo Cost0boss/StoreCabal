@@ -533,8 +533,8 @@ const H = {
       const v = (vmap[k] ||= { variant: s.custom_note || '', count: 0, _prices: [], _offers: {} });
       v.count++;
       if (eff > 0) v._prices.push(eff);
-      const ok = `${s.supplier_id}|${eff}`;
-      const o = (v._offers[ok] ||= { supplier_id: s.supplier_id, shop_name: shop(db, s.supplier_id), price: eff, count: 0 });
+      const ok = String(eff);
+      const o = (v._offers[ok] ||= { price: eff, count: 0 });
       o.count++;
     });
     const bounds = (arr, fallback = 0) => (!arr || !arr.length ? { min_price: fallback, max_price: fallback } : { min_price: Math.min(...arr), max_price: Math.max(...arr) });

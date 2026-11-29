@@ -1253,15 +1253,13 @@ async function orderUpdateHandler(p, actor, env) {
 
 /* ---------- public storefront ---------- */
 async function publicCatalogHandler(_p, _actor, env) {
-  const [{ results: items }, { results: avail }, { results: users }, { results: media }, settings] = await Promise.all([
+  const [{ results: items }, { results: avail }, { results: media }, settings] = await Promise.all([
     env.DB.prepare('SELECT * FROM master_items WHERE is_active = 1 ORDER BY rowid ASC').all(),
-    env.DB.prepare("SELECT item_id, supplier_id, custom_note, price_cost FROM stock_items WHERE status = 'AVAILABLE'").all(),
-    env.DB.prepare('SELECT user_id, shop_name FROM users').all(),
+    env.DB.prepare("SELECT item_id, custom_note, price_cost FROM stock_items WHERE status = 'AVAILABLE'").all(),
     env.DB.prepare('SELECT * FROM storefront_media WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC').all(),
     readSettings(env.DB)
   ]);
 
-  const shopMap = Object.fromEntries(users.map((u) => [u.user_id, u.shop_name]));
   const itemBaseMap = Object.fromEntries(items.map((it) => [it.item_id, Number(it.base_price) || 0]));
 
   const counts = {};
@@ -1279,13 +1277,8 @@ async function publicCatalogHandler(_p, _actor, env) {
     v.count++;
     if (effectivePrice > 0) v._prices.push(effectivePrice);
 
-    const ok = `${s.supplier_id}|${effectivePrice}`;
-    const o = (v._offers[ok] ||= {
-      supplier_id: s.supplier_id,
-      shop_name: shopMap[s.supplier_id] || s.supplier_id,
-      price: effectivePrice,
-      count: 0
-    });
+    const ok = String(effectivePrice);
+    const o = (v._offers[ok] ||= { price: effectivePrice, count: 0 });
     o.count++;
   }
 
@@ -1299,7 +1292,7 @@ async function publicCatalogHandler(_p, _actor, env) {
     const vmap = variantMaps[it.item_id] || {};
     const list = Object.values(vmap).map(({ _prices, _offers, ...rest }) => {
       const offers = Object.values(_offers).sort((a, b) =>
-        (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count || a.shop_name.localeCompare(b.shop_name, 'th')
+        (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count
       );
       return { ...rest, ...priceBounds(_prices, it.base_price), offers };
     });

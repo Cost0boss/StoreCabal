@@ -522,7 +522,6 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
       `สนใจสั่งซื้อสินค้า (${fmtGame(item.server)})`,
       `• รายการ: ${item.item_name}`,
       ...(item.has_custom_option && pickedVar?.variant ? [`• รุ่น/ออปชั่น: ${pickedVar.variant}`] : []),
-      ...(pickedOffer?.shop_name ? [`• ร้านผู้ฝากขาย: ${pickedOffer.shop_name}`] : []),
       `• จำนวน: ${orderCount} ${unit}`,
       ...(unitPrice > 0 ? [`• ราคารวม: ฿${fmtPrice(orderCount * unitPrice)} (฿${fmtPrice(unitPrice)} / ${unit})`] : [])
     ];
@@ -573,9 +572,7 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
           {item.description && <p className="text-sm text-slate-300 leading-relaxed">{item.description}</p>}
 
           <div className="flex items-center justify-between rounded-xl border border-bone/10 bg-ink-900/60 px-3.5 py-2.5 text-sm">
-            <span className="text-xs text-ash">
-              {pickedOffer ? `ราคา (${pickedOffer.shop_name})` : 'ราคา'}
-            </span>
+            <span className="text-xs text-ash">ราคา</span>
             {unitPrice > 0 ? (
               <span className="font-bold text-gold-400 tabular-nums">฿{fmtPrice(unitPrice)} / {unit}</span>
             ) : (
@@ -613,11 +610,11 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
 
           {offers.length > 1 && (
             <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-400">เลือกพ่อค้า / ราคาที่ต้องการ ({offers.length} ร้าน)</div>
+              <div className="text-xs font-medium text-slate-400">เลือกราคาที่มีพร้อมส่ง ({offers.length} ตัวเลือก)</div>
               <div className="flex flex-wrap gap-2">
                 {offers.map((o, oi) => (
                   <button
-                    key={`${o.supplier_id}-${o.price}-${oi}`}
+                    key={`${o.price}-${oi}`}
                     type="button"
                     onClick={() => { setSelOffer(oi); setQty(1); }}
                     className={`rounded-lg border px-3 py-1.5 text-xs transition active:scale-95 ${
@@ -626,11 +623,10 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
                         : 'border-ink-600 bg-ink-900/50 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <span>{o.shop_name}</span>
-                    <span className="ml-1.5 text-gold-300 font-bold tabular-nums">
-                      {Number(o.price) > 0 ? `฿${fmtPrice(o.price)}/${unit}` : 'สอบถามราคา'}
+                    <span className="text-gold-300 font-bold tabular-nums">
+                      {Number(o.price) > 0 ? `฿${fmtPrice(o.price)} / ${unit}` : 'สอบถามราคา'}
                     </span>
-                    <span className="ml-1 text-emerald-300">({o.count})</span>
+                    <span className="ml-1.5 text-emerald-300">({o.count} {unit})</span>
                   </button>
                 ))}
               </div>
