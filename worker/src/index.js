@@ -323,7 +323,6 @@ async function buildPlan(db, p, withCandidates) {
   let manual = false;
   const manualUids = Array.isArray(p.stock_uids) ? p.stock_uids.map(str).filter(Boolean) : [];
   if (manualUids.length) {
-    if (!item.has_custom_option) throw new ApiError('เลือกชิ้นเจาะจงได้เฉพาะไอเทมที่มีออปชั่นเฉพาะ');
     if (manualUids.length !== qty) throw new ApiError('จำนวนที่เลือกไม่ตรงกับจำนวนที่สั่ง');
     const byUid = Object.fromEntries(itemAvail.map((s) => [s.stock_uid, s]));
     picked = manualUids.map((u) => {
@@ -381,6 +380,7 @@ const ROUTES = {
   withdraw:                 [withdrawHandler, ['supplier']],
   enqueue:                  [enqueueHandler, ['supplier']],
   unqueue:                  [unqueueHandler, ['supplier']],
+  update_stock_price:       [updateStockPriceHandler, ['admin', 'supplier']],
 
   admin_overview:           [adminOverviewHandler, ['admin']],
   admin_supplier_stock:     [adminSupplierStockHandler, ['admin']],
@@ -669,6 +669,34 @@ async function unqueueHandler(p, actor, env) {
   return { unqueued: uids };
 }
 
+async function updateStockPriceHandler(p, actor, env) {
+  const uids = (Array.isArray(p.stock_uids) ? p.stock_uids : [p.stock_uid]).map(str).filter(Boolean);
+  if (!uids.length) throw new ApiError('ไม่ได้ระบุรายการ');
+  const nextPrice = Number(p.price_cost);
+  if (!Number.isFinite(nextPrice) || nextPrice < 0) throw new ApiError('ราคาต้องไม่ติดลบ');
+
+  const isAdmin = actor.role === 'admin';
+  const { results } = isAdmin
+    ? await env.DB.prepare("SELECT stock_uid, supplier_id, status FROM stock_items WHERE status IN ('STOCKED', 'AVAILABLE')").all()
+    : await env.DB.prepare('SELECT stock_uid, supplier_id, status FROM stock_items WHERE supplier_id = ?').bind(actor.user_id).all();
+  const byUid = Object.fromEntries(results.map((s) => [s.stock_uid, s]));
+  for (const u of uids) {
+    const s = byUid[u];
+    if (!s) throw new ApiError(`ไม่พบรายการ ${u}`, 'NOT_FOUND');
+    if (s.status !== STATUS.STOCKED && s.status !== STATUS.AVAILABLE) {
+      throw new ApiError(`แก้ราคาได้เฉพาะของในคลังหรือรอขาย (${u} คือ ${s.status})`, 'CONFLICT');
+    }
+  }
+  const ts = nowIso();
+  const stmts = uids.map((u) =>
+    env.DB.prepare("UPDATE stock_items SET price_cost = ?, updated_at = ? WHERE stock_uid = ? AND status IN ('STOCKED', 'AVAILABLE')")
+      .bind(nextPrice, ts, u)
+  );
+  stmts.push(logStmt(env.DB, uids[0], 'SET_PRICE', actor.user_id, `ตั้งราคาเป็น ฿${nextPrice} (${uids.length} ชิ้น)`, ts));
+  await env.DB.batch(stmts);
+  return { updated: uids.length, price_cost: nextPrice };
+}
+
 /* ---------- admin ---------- */
 async function adminOverviewHandler(_p, _actor, env) {
   const [{ results: items }, { results: stock }, { results: users }] = await Promise.all([
@@ -714,7 +742,7 @@ async function adminSupplierStockHandler(p, _actor, env) {
   const filterSup = str(p.supplier_id);
   const [{ results: users }, { results: items }, { results: stock }] = await Promise.all([
     env.DB.prepare('SELECT * FROM users ORDER BY rowid ASC').all(),
-    env.DB.prepare('SELECT item_id, item_name, unit FROM master_items').all(),
+    env.DB.prepare('SELECT item_id, item_name, unit, base_price FROM master_items').all(),
     filterSup
       ? env.DB.prepare("SELECT * FROM stock_items WHERE status IN ('STOCKED', 'AVAILABLE') AND supplier_id = ? ORDER BY created_at ASC, rowid ASC").bind(filterSup).all()
       : env.DB.prepare("SELECT * FROM stock_items WHERE status IN ('STOCKED', 'AVAILABLE') ORDER BY created_at ASC, rowid ASC").all()
@@ -726,7 +754,8 @@ async function adminSupplierStockHandler(p, _actor, env) {
 
   const map = new Map();
   for (const s of stock) {
-    const k = `${s.supplier_id}|${s.item_id}|${normNote(s.custom_note)}|${s.status}`;
+    const price = Number(s.price_cost) || 0;
+    const k = `${s.supplier_id}|${s.item_id}|${normNote(s.custom_note)}|${s.status}|${price}`;
     if (!map.has(k)) {
       const it = itemMap[s.item_id] || {};
       map.set(k, {
@@ -736,7 +765,9 @@ async function adminSupplierStockHandler(p, _actor, env) {
         item_id: s.item_id,
         item_name: it.item_name || s.item_id,
         unit: it.unit || defaultUnitForName(it.item_name || ''),
+        base_price: Number(it.base_price) || 0,
         custom_note: s.custom_note || '',
+        price_cost: price,
         status: s.status,
         count: 0,
         updated_at: s.updated_at || s.created_at
@@ -751,7 +782,9 @@ async function adminSupplierStockHandler(p, _actor, env) {
     (a, b) =>
       (a.status === b.status ? 0 : a.status === STATUS.STOCKED ? -1 : 1) ||
       a.shop_name.localeCompare(b.shop_name, 'th') ||
-      a.item_name.localeCompare(b.item_name, 'th')
+      a.item_name.localeCompare(b.item_name, 'th') ||
+      a.custom_note.localeCompare(b.custom_note, 'th') ||
+      a.price_cost - b.price_cost
   );
   return { users: activeUsers, groups };
 }
@@ -761,6 +794,8 @@ async function adminAddStockHandler(p, actor, env) {
   if (!targetUser) throw new ApiError('ไม่พบผู้ใช้', 'NOT_FOUND');
   const qty = Math.floor(Number(p.qty));
   if (!(qty >= 1) || qty > CONFIG.MAX_QTY_PER_ADD) throw new ApiError(`จำนวนต้องอยู่ระหว่าง 1-${CONFIG.MAX_QTY_PER_ADD}`);
+  const cost = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '' ? Number(p.price_cost) : 0;
+  if (!Number.isFinite(cost) || cost < 0) throw new ApiError('ราคาต้องไม่ติดลบ');
   const item = await env.DB.prepare('SELECT * FROM master_items WHERE item_id = ?').bind(str(p.item_id)).first();
   if (!item || !item.is_active) throw new ApiError('ไม่พบไอเทมหรือถูกปิดใช้งาน');
 
@@ -780,7 +815,7 @@ async function adminAddStockHandler(p, actor, env) {
         server: CONFIG.SERVER_NAME,
         supplier_id: targetUser.user_id,
         custom_note: note,
-        price_cost: 0,
+        price_cost: cost,
         status: enqueue ? STATUS.AVAILABLE : STATUS.STOCKED,
         created_at: ts,
         updated_at: ts,
@@ -795,7 +830,7 @@ async function adminAddStockHandler(p, actor, env) {
         uid,
         'ADD',
         actor.user_id,
-        `Admin เพิ่มให้ ${targetUser.shop_name}${enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)'} ${i + 1}/${qty}`,
+        `Admin เพิ่มให้ ${targetUser.shop_name}${enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)'}${cost > 0 ? ` ฿${cost}` : ''} ${i + 1}/${qty}`,
         ts
       )
     );
@@ -815,6 +850,11 @@ async function adminAdjustStockHandler(p, actor, env) {
   const action = str(p.action);
   const noteNorm = normNote(p.custom_note);
   const note = item.has_custom_option ? str(p.custom_note).slice(0, 500) : '';
+  const hasOldPrice = p.old_price_cost !== undefined && p.old_price_cost !== null && p.old_price_cost !== '';
+  const oldPrice = hasOldPrice ? Number(p.old_price_cost) || 0 : null;
+  const hasNextPrice = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '';
+  const nextPrice = hasNextPrice ? Number(p.price_cost) : null;
+  if (hasNextPrice && (!Number.isFinite(nextPrice) || nextPrice < 0)) throw new ApiError('ราคาต้องไม่ติดลบ');
 
   const orderSql =
     st === STATUS.AVAILABLE
@@ -825,14 +865,68 @@ async function adminAdjustStockHandler(p, actor, env) {
   )
     .bind(targetUser.user_id, item.item_id, st)
     .all();
-  const matches = results.filter((s) => normNote(s.custom_note) === noteNorm);
+  const matches = results.filter(
+    (s) => normNote(s.custom_note) === noteNorm && (oldPrice === null || (Number(s.price_cost) || 0) === oldPrice)
+  );
 
-  const qty = Math.floor(Number(p.qty));
   const now = nowIso();
   const stmts = [];
 
+  if (action === 'set_price') {
+    if (!hasNextPrice) throw new ApiError('ต้องระบุราคาที่ต้องการตั้ง');
+    if (!matches.length) throw new ApiError('ไม่พบรายการที่ต้องการแก้ราคา', 'NOT_FOUND');
+    for (const s of matches) {
+      stmts.push(
+        env.DB.prepare('UPDATE stock_items SET price_cost = ?, updated_at = ? WHERE stock_uid = ? AND status = ?')
+          .bind(nextPrice, now, s.stock_uid, st)
+      );
+    }
+    stmts.push(
+      logStmt(
+        env.DB,
+        matches[0].stock_uid,
+        'SET_PRICE',
+        actor.user_id,
+        `Admin ตั้งราคา ${targetUser.shop_name} (${item.item_name}${note ? ` ${note}` : ''}) เป็น ฿${nextPrice}`,
+        now
+      )
+    );
+    await env.DB.batch(stmts);
+    return { updated: matches.length, price_cost: nextPrice };
+  }
+
+  const qty = Math.floor(Number(p.qty));
+
   if (action === 'set_qty') {
     if (!(qty >= 0)) throw new ApiError('จำนวนต้องไม่ติดลบ');
+    const keepSlice = matches.slice(0, Math.min(qty, matches.length));
+    const effectivePrice = hasNextPrice ? nextPrice : (Number(matches[0]?.price_cost) || 0);
+    let priceUpdated = 0;
+
+    if (hasNextPrice && keepSlice.length) {
+      for (const s of keepSlice) {
+        if ((Number(s.price_cost) || 0) !== nextPrice) {
+          stmts.push(
+            env.DB.prepare('UPDATE stock_items SET price_cost = ?, updated_at = ? WHERE stock_uid = ? AND status = ?')
+              .bind(nextPrice, now, s.stock_uid, st)
+          );
+          priceUpdated++;
+        }
+      }
+      if (priceUpdated > 0) {
+        stmts.push(
+          logStmt(
+            env.DB,
+            keepSlice[0].stock_uid,
+            'SET_PRICE',
+            actor.user_id,
+            `Admin ตั้งราคา ${targetUser.shop_name} (${item.item_name}${note ? ` ${note}` : ''}) เป็น ฿${nextPrice}`,
+            now
+          )
+        );
+      }
+    }
+
     if (qty > matches.length) {
       const diff = qty - matches.length;
       if (diff > CONFIG.MAX_QTY_PER_ADD) throw new ApiError(`เพิ่มต่อครั้งได้ไม่เกิน ${CONFIG.MAX_QTY_PER_ADD}`);
@@ -848,7 +942,7 @@ async function adminAdjustStockHandler(p, actor, env) {
             server: CONFIG.SERVER_NAME,
             supplier_id: targetUser.user_id,
             custom_note: note,
-            price_cost: 0,
+            price_cost: effectivePrice,
             status: st,
             created_at: ts,
             updated_at: ts,
@@ -860,7 +954,7 @@ async function adminAdjustStockHandler(p, actor, env) {
         stmts.push(logStmt(env.DB, uid, 'ADD', actor.user_id, `Admin ปรับเพิ่มสต็อกให้ ${targetUser.shop_name}`, ts));
       }
       await env.DB.batch(stmts);
-      return { added: diff, count: qty };
+      return { added: diff, count: qty, price_updated: priceUpdated };
     }
     if (qty < matches.length) {
       const rem = matches.slice(qty);
@@ -872,7 +966,11 @@ async function adminAdjustStockHandler(p, actor, env) {
         stmts.push(logStmt(env.DB, s.stock_uid, 'WITHDRAW', actor.user_id, `Admin ปรับลดสต็อกของ ${targetUser.shop_name}`, now));
       }
       await env.DB.batch(stmts);
-      return { removed: rem.length, count: qty };
+      return { removed: rem.length, count: qty, price_updated: priceUpdated };
+    }
+    if (stmts.length) {
+      await env.DB.batch(stmts);
+      return { unchanged: false, count: qty, price_updated: priceUpdated };
     }
     return { unchanged: true, count: qty };
   }
@@ -976,6 +1074,7 @@ async function queueBoardHandler(_p, _actor, env) {
         item_name: it.item_name || s.item_id,
         category: it.category || '',
         unit: it.unit || defaultUnitForName(it.item_name || ''),
+        base_price: Number(it.base_price) || 0,
         has_custom_option: Boolean(it.has_custom_option),
         variant: s.custom_note || '',
         pieces: 0,
@@ -984,18 +1083,21 @@ async function queueBoardHandler(_p, _actor, env) {
     }
     const q = queues.get(k);
     const lid = lotOf(s);
+    const lotPrice = Number(s.price_cost) || 0;
     let L = q.lots.find((x) => x.lot_id === lid);
     if (!L) {
       L = {
         lot_id: lid,
         supplier_id: s.supplier_id,
         shop_name: shopMap[s.supplier_id] || s.supplier_id,
+        price_cost: lotPrice,
         count: 0,
         queued_at: s.queued_at || s.created_at,
         uids: []
       };
       q.lots.push(L);
     }
+    if (lotPrice > 0 && !(L.price_cost > 0)) L.price_cost = lotPrice;
     L.count++;
     L.uids.push(s.stock_uid);
     q.pieces++;
@@ -1151,31 +1253,71 @@ async function orderUpdateHandler(p, actor, env) {
 
 /* ---------- public storefront ---------- */
 async function publicCatalogHandler(_p, _actor, env) {
-  const [{ results: items }, { results: avail }, { results: media }, settings] = await Promise.all([
+  const [{ results: items }, { results: avail }, { results: users }, { results: media }, settings] = await Promise.all([
     env.DB.prepare('SELECT * FROM master_items WHERE is_active = 1 ORDER BY rowid ASC').all(),
-    env.DB.prepare("SELECT item_id, custom_note FROM stock_items WHERE status = 'AVAILABLE'").all(),
+    env.DB.prepare("SELECT item_id, supplier_id, custom_note, price_cost FROM stock_items WHERE status = 'AVAILABLE'").all(),
+    env.DB.prepare('SELECT user_id, shop_name FROM users').all(),
     env.DB.prepare('SELECT * FROM storefront_media WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC').all(),
     readSettings(env.DB)
   ]);
 
+  const shopMap = Object.fromEntries(users.map((u) => [u.user_id, u.shop_name]));
+  const itemBaseMap = Object.fromEntries(items.map((it) => [it.item_id, Number(it.base_price) || 0]));
+
   const counts = {};
-  const variants = {};
+  const variantMaps = {};
+  const itemPrices = {};
   for (const s of avail) {
     counts[s.item_id] = (counts[s.item_id] || 0) + 1;
+    const basePrice = itemBaseMap[s.item_id] || 0;
+    const effectivePrice = Number(s.price_cost) > 0 ? Number(s.price_cost) : basePrice;
+    if (effectivePrice > 0) (itemPrices[s.item_id] ||= []).push(effectivePrice);
+
     const k = normNote(s.custom_note);
-    const map = (variants[s.item_id] ||= {});
-    const v = (map[k] ||= { variant: s.custom_note || '', count: 0 });
+    const vmap = (variantMaps[s.item_id] ||= {});
+    const v = (vmap[k] ||= { variant: s.custom_note || '', count: 0, _prices: [], _offers: {} });
     v.count++;
+    if (effectivePrice > 0) v._prices.push(effectivePrice);
+
+    const ok = `${s.supplier_id}|${effectivePrice}`;
+    const o = (v._offers[ok] ||= {
+      supplier_id: s.supplier_id,
+      shop_name: shopMap[s.supplier_id] || s.supplier_id,
+      price: effectivePrice,
+      count: 0
+    });
+    o.count++;
   }
+
+  const priceBounds = (arr, fallback = 0) => {
+    if (!arr || !arr.length) return { min_price: fallback, max_price: fallback };
+    return { min_price: Math.min(...arr), max_price: Math.max(...arr) };
+  };
 
   const catalog = items.map((raw) => {
     const it = formatItem(raw);
-    const list = variants[it.item_id] ? Object.values(variants[it.item_id]) : [];
-    list.sort((a, b) => b.count - a.count || a.variant.localeCompare(b.variant));
+    const vmap = variantMaps[it.item_id] || {};
+    const list = Object.values(vmap).map(({ _prices, _offers, ...rest }) => {
+      const offers = Object.values(_offers).sort((a, b) =>
+        (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count || a.shop_name.localeCompare(b.shop_name, 'th')
+      );
+      return { ...rest, ...priceBounds(_prices, it.base_price), offers };
+    });
+    list.sort((a, b) => b.count - a.count || (a.min_price || 1e12) - (b.min_price || 1e12) || a.variant.localeCompare(b.variant));
+
+    const plainOffers = !it.has_custom_option
+      ? list.flatMap((v) => v.offers).sort((a, b) =>
+          (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count
+        )
+      : [];
+
+    const bounds = priceBounds(itemPrices[it.item_id], it.base_price);
     return {
       ...it,
+      ...bounds,
       available_count: counts[it.item_id] || 0,
-      variants: it.has_custom_option ? list : []
+      variants: it.has_custom_option ? list : [],
+      offers: plainOffers
     };
   });
 

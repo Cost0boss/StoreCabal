@@ -446,6 +446,7 @@ var Router = {
       withdraw:             [Service.withdraw, ['supplier'], true],
       enqueue:              [Service.enqueue, ['supplier'], true],
       unqueue:              [Service.unqueue, ['supplier'], true],
+      update_stock_price:   [Service.updateStockPrice, ['admin', 'supplier'], true],
 
       admin_overview:           [Service.adminOverview, ['admin'], false],
       admin_supplier_stock:     [Service.adminSupplierStock, ['admin'], false],
@@ -692,6 +693,28 @@ var Service = {
     return { unqueued: uids };
   },
 
+  updateStockPrice: function (p, actor) {
+    var uids = (Array.isArray(p.stock_uids) ? p.stock_uids : [p.stock_uid]).map(str_).filter(Boolean);
+    if (!uids.length) throw ApiError_('ไม่ได้ระบุรายการ');
+    var nextPrice = Number(p.price_cost);
+    if (!isFinite(nextPrice) || nextPrice < 0) throw ApiError_('ราคาต้องไม่ติดลบ');
+    var isAdmin = actor.role === 'admin';
+    var byUid = indexBy_(Db.all('Stock_Items'), 'stock_uid');
+    uids.forEach(function (u) {
+      var s = byUid[u];
+      if (!s || (!isAdmin && s.supplier_id !== actor.user_id)) throw ApiError_('ไม่พบรายการ ' + u, 'NOT_FOUND');
+      if (s.status !== STATUS.STOCKED && s.status !== STATUS.AVAILABLE) throw ApiError_('แก้ราคาได้เฉพาะของในคลังหรือรอขาย', 'CONFLICT');
+    });
+    var ts = nowIso_();
+    uids.forEach(function (u) {
+      var s = byUid[u];
+      s.price_cost = nextPrice; s.updated_at = ts;
+      Db.writeRow('Stock_Items', s._row, s);
+    });
+    Db.append('Queue_Logs', [logRow_(uids[0], 'SET_PRICE', actor.user_id, 'ตั้งราคาเป็น ฿' + nextPrice + ' (' + uids.length + ' ชิ้น)', ts)]);
+    return { updated: uids.length, price_cost: nextPrice };
+  },
+
   /* ---------- admin: overview ---------- */
   adminOverview: function () {
     var stock = Db.all('Stock_Items'), items = Db.all('Master_Items');
@@ -730,7 +753,8 @@ var Service = {
       })
       .sort(fifoCmp_)
       .forEach(function (s) {
-        var k = s.supplier_id + '|' + s.item_id + '|' + normNote_(s.custom_note) + '|' + s.status;
+        var price = Number(s.price_cost) || 0;
+        var k = s.supplier_id + '|' + s.item_id + '|' + normNote_(s.custom_note) + '|' + s.status + '|' + price;
         var g = map[k];
         if (!g) {
           var it = items[s.item_id] || {};
@@ -742,7 +766,9 @@ var Service = {
             item_id: s.item_id,
             item_name: it.item_name || s.item_id,
             unit: it.unit || defaultUnitForName_(it.item_name || ''),
+            base_price: Number(it.base_price) || 0,
             custom_note: s.custom_note || '',
+            price_cost: price,
             status: s.status,
             count: 0,
             updated_at: s.updated_at || s.created_at
@@ -754,7 +780,7 @@ var Service = {
       });
     groups.sort(function (a, b) {
       if (a.status !== b.status) return a.status === STATUS.STOCKED ? -1 : 1;
-      return a.shop_name.localeCompare(b.shop_name) || a.item_name.localeCompare(b.item_name);
+      return a.shop_name.localeCompare(b.shop_name) || a.item_name.localeCompare(b.item_name) || a.custom_note.localeCompare(b.custom_note) || (a.price_cost - b.price_cost);
     });
     return {
       users: users.filter(function (u) { return u.status === 'active'; }),
@@ -767,6 +793,8 @@ var Service = {
     if (!targetUser) throw ApiError_('ไม่พบผู้ใช้', 'NOT_FOUND');
     var qty = Math.floor(Number(p.qty));
     if (!(qty >= 1) || qty > CONFIG.MAX_QTY_PER_ADD) throw ApiError_('จำนวนต้องอยู่ระหว่าง 1-' + CONFIG.MAX_QTY_PER_ADD);
+    var cost = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '' ? Number(p.price_cost) : 0;
+    if (!isFinite(cost) || cost < 0) throw ApiError_('ราคาต้องไม่ติดลบ');
     var item = Db.all('Master_Items').filter(function (i) { return i.item_id === p.item_id; })[0];
     if (!item || !item.is_active) throw ApiError_('ไม่พบไอเทมหรือถูกปิดใช้งาน');
     var note = str_(p.custom_note).slice(0, 500);
@@ -778,10 +806,10 @@ var Service = {
       var uid = newUid_('STK');
       rows.push({
         stock_uid: uid, item_id: item.item_id, server: CONFIG.SERVER_NAME, supplier_id: targetUser.user_id,
-        custom_note: note, price_cost: 0, status: enqueue ? STATUS.AVAILABLE : STATUS.STOCKED,
+        custom_note: note, price_cost: cost, status: enqueue ? STATUS.AVAILABLE : STATUS.STOCKED,
         created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : ''
       });
-      logs.push(logRow_(uid, 'ADD', actor.user_id, 'Admin เพิ่มให้ ' + targetUser.shop_name + (enqueue ? ' (เข้าคิว) ' : ' (เข้าคลัง) ') + (i + 1) + '/' + qty, ts));
+      logs.push(logRow_(uid, 'ADD', actor.user_id, 'Admin เพิ่มให้ ' + targetUser.shop_name + (enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)') + (cost > 0 ? ' ฿' + cost : '') + ' ' + (i + 1) + '/' + qty, ts));
     }
     Db.append('Stock_Items', rows);
     Db.append('Queue_Logs', logs);
@@ -798,15 +826,46 @@ var Service = {
     var action = str_(p.action);
     var noteNorm = normNote_(p.custom_note);
     var note = item.has_custom_option ? str_(p.custom_note).slice(0, 500) : '';
+    var hasOldPrice = p.old_price_cost !== undefined && p.old_price_cost !== null && p.old_price_cost !== '';
+    var oldPrice = hasOldPrice ? (Number(p.old_price_cost) || 0) : null;
+    var hasNextPrice = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '';
+    var nextPrice = hasNextPrice ? Number(p.price_cost) : null;
+    if (hasNextPrice && (!isFinite(nextPrice) || nextPrice < 0)) throw ApiError_('ราคาต้องไม่ติดลบ');
     var matches = Db.all('Stock_Items').filter(function (s) {
-      return s.supplier_id === targetUser.user_id && s.item_id === item.item_id && normNote_(s.custom_note) === noteNorm && s.status === st;
+      return s.supplier_id === targetUser.user_id && s.item_id === item.item_id && normNote_(s.custom_note) === noteNorm && s.status === st && (oldPrice === null || (Number(s.price_cost) || 0) === oldPrice);
     }).sort(st === STATUS.AVAILABLE ? queueCmp_ : fifoCmp_);
 
-    var qty = Math.floor(Number(p.qty));
     var now = nowIso_(), logs = [];
+
+    if (action === 'set_price') {
+      if (!hasNextPrice) throw ApiError_('ต้องระบุราคาที่ต้องการตั้ง');
+      if (!matches.length) throw ApiError_('ไม่พบรายการที่ต้องการแก้ราคา', 'NOT_FOUND');
+      matches.forEach(function (s) {
+        s.price_cost = nextPrice; s.updated_at = now;
+        Db.writeRow('Stock_Items', s._row, s);
+      });
+      logs.push(logRow_(matches[0].stock_uid, 'SET_PRICE', actor.user_id, 'Admin ตั้งราคา ' + targetUser.shop_name + ' (' + item.item_name + (note ? ' ' + note : '') + ') เป็น ฿' + nextPrice, now));
+      Db.append('Queue_Logs', logs);
+      return { updated: matches.length, price_cost: nextPrice };
+    }
+
+    var qty = Math.floor(Number(p.qty));
 
     if (action === 'set_qty') {
       if (!(qty >= 0)) throw ApiError_('จำนวนต้องไม่ติดลบ');
+      var keepSlice = matches.slice(0, Math.min(qty, matches.length));
+      var effectivePrice = hasNextPrice ? nextPrice : (matches[0] ? (Number(matches[0].price_cost) || 0) : 0);
+      var priceUpdated = 0;
+      if (hasNextPrice && keepSlice.length) {
+        keepSlice.forEach(function (s) {
+          if ((Number(s.price_cost) || 0) !== nextPrice) {
+            s.price_cost = nextPrice; s.updated_at = now;
+            Db.writeRow('Stock_Items', s._row, s);
+            priceUpdated++;
+          }
+        });
+        if (priceUpdated > 0) logs.push(logRow_(keepSlice[0].stock_uid, 'SET_PRICE', actor.user_id, 'Admin ตั้งราคา ' + targetUser.shop_name + ' (' + item.item_name + (note ? ' ' + note : '') + ') เป็น ฿' + nextPrice, now));
+      }
       if (qty > matches.length) {
         var diff = qty - matches.length;
         if (diff > CONFIG.MAX_QTY_PER_ADD) throw ApiError_('เพิ่มต่อครั้งได้ไม่เกิน ' + CONFIG.MAX_QTY_PER_ADD);
@@ -816,14 +875,14 @@ var Service = {
           var ts = new Date(base + i).toISOString(), uid = newUid_('STK');
           rows.push({
             stock_uid: uid, item_id: item.item_id, server: CONFIG.SERVER_NAME, supplier_id: targetUser.user_id,
-            custom_note: note, price_cost: 0, status: st, created_at: ts, updated_at: ts, order_ref: '',
+            custom_note: note, price_cost: effectivePrice, status: st, created_at: ts, updated_at: ts, order_ref: '',
             lot_id: lot, queued_at: st === STATUS.AVAILABLE ? ts : ''
           });
           logs.push(logRow_(uid, 'ADD', actor.user_id, 'Admin ปรับเพิ่มสต็อกให้ ' + targetUser.shop_name, ts));
         }
         Db.append('Stock_Items', rows);
         Db.append('Queue_Logs', logs);
-        return { added: diff, count: qty };
+        return { added: diff, count: qty, price_updated: priceUpdated };
       }
       if (qty < matches.length) {
         var rem = matches.slice(qty);
@@ -833,9 +892,10 @@ var Service = {
           logs.push(logRow_(s.stock_uid, 'WITHDRAW', actor.user_id, 'Admin ปรับลดสต็อกของ ' + targetUser.shop_name, now));
         });
         Db.append('Queue_Logs', logs);
-        return { removed: rem.length, count: qty };
+        return { removed: rem.length, count: qty, price_updated: priceUpdated };
       }
-      return { unchanged: true, count: qty };
+      if (logs.length) Db.append('Queue_Logs', logs);
+      return { unchanged: !priceUpdated, count: qty, price_updated: priceUpdated };
     }
 
     if (!(qty >= 1) || qty > matches.length) throw ApiError_('จำนวนไม่ถูกต้อง (มีอยู่ ' + matches.length + ')');
@@ -889,7 +949,6 @@ var Service = {
     var picked, manual = false;
     var manualUids = Array.isArray(p.stock_uids) ? p.stock_uids.map(str_).filter(Boolean) : [];
     if (manualUids.length) {
-      if (!item.has_custom_option) throw ApiError_('เลือกชิ้นเจาะจงได้เฉพาะไอเทมที่มีออปชั่นเฉพาะ');
       if (manualUids.length !== qty) throw ApiError_('จำนวนที่เลือกไม่ตรงกับจำนวนที่สั่ง');
       var byUid = indexBy_(itemAvail, 'stock_uid');
       picked = manualUids.map(function (u) {
@@ -950,15 +1009,16 @@ var Service = {
       var q = queues[k];
       if (!q) {
         q = queues[k] = { key: k, item_id: s.item_id, item_name: it.item_name || s.item_id, category: it.category || '', unit: it.unit || 'ชิ้น',
-          has_custom_option: !!it.has_custom_option, variant: s.custom_note || '', pieces: 0, lots: [], _idx: {} };
+          base_price: Number(it.base_price) || 0, has_custom_option: !!it.has_custom_option, variant: s.custom_note || '', pieces: 0, lots: [], _idx: {} };
         list.push(q);
       }
-      var lid = lotOf_(s);
+      var lid = lotOf_(s), lotPrice = Number(s.price_cost) || 0;
       if (q._idx[lid] === undefined) {
         q._idx[lid] = q.lots.length;
-        q.lots.push({ lot_id: lid, supplier_id: s.supplier_id, shop_name: shop(s.supplier_id), count: 0, queued_at: s.queued_at || s.created_at, uids: [] });
+        q.lots.push({ lot_id: lid, supplier_id: s.supplier_id, shop_name: shop(s.supplier_id), price_cost: lotPrice, count: 0, queued_at: s.queued_at || s.created_at, uids: [] });
       }
       var L = q.lots[q._idx[lid]];
+      if (lotPrice > 0 && !(L.price_cost > 0)) L.price_cost = lotPrice;
       L.count++; L.uids.push(s.stock_uid); q.pieces++;
     });
     list.forEach(function (q) { delete q._idx; });
@@ -1062,21 +1122,50 @@ var Service = {
     return { updated: uids, status: to };
   },
 
-  /* ---------- public storefront (walk-in customers, no auth, zero supplier PII) ---------- */
+  /* ---------- public storefront (walk-in customers, no auth) ---------- */
   publicCatalog: function () {
     var items = Db.all('Master_Items').filter(function (i) { return i.is_active; }).map(stripRow_);
     var avail = Db.all('Stock_Items').filter(function (s) { return s.status === STATUS.AVAILABLE; });
-    var counts = {}, variants = {};
+    var users = indexBy_(Db.all('Users'), 'user_id');
+    var baseMap = {};
+    items.forEach(function (it) { baseMap[it.item_id] = Number(it.base_price) || 0; });
+
+    var counts = {}, variantMaps = {}, itemPrices = {};
     avail.forEach(function (s) {
       counts[s.item_id] = (counts[s.item_id] || 0) + 1;
+      var basePrice = baseMap[s.item_id] || 0;
+      var eff = Number(s.price_cost) > 0 ? Number(s.price_cost) : basePrice;
+      if (eff > 0) (itemPrices[s.item_id] = itemPrices[s.item_id] || []).push(eff);
       var k = normNote_(s.custom_note);
-      var map = variants[s.item_id] = variants[s.item_id] || {};
-      var v = map[k] = map[k] || { variant: s.custom_note || '', count: 0 };
+      var vmap = variantMaps[s.item_id] = variantMaps[s.item_id] || {};
+      var v = vmap[k] = vmap[k] || { variant: s.custom_note || '', count: 0, _prices: [], _offers: {} };
       v.count++;
+      if (eff > 0) v._prices.push(eff);
+      var ok = s.supplier_id + '|' + eff;
+      var u = users[s.supplier_id];
+      var o = v._offers[ok] = v._offers[ok] || { supplier_id: s.supplier_id, shop_name: u ? u.shop_name : s.supplier_id, price: eff, count: 0 };
+      o.count++;
     });
+    var bounds = function (arr, fallback) {
+      if (!arr || !arr.length) return { min_price: fallback, max_price: fallback };
+      return { min_price: Math.min.apply(null, arr), max_price: Math.max.apply(null, arr) };
+    };
+    var offerCmp = function (a, b) {
+      return ((a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1)) || (a.price - b.price) || (b.count - a.count);
+    };
     var catalog = items.map(function (it) {
-      var list = variants[it.item_id] ? Object.keys(variants[it.item_id]).map(function (k) { return variants[it.item_id][k]; }) : [];
-      list.sort(function (a, b) { return b.count - a.count || a.variant.localeCompare(b.variant); });
+      var base = Number(it.base_price) || 0;
+      var vmap = variantMaps[it.item_id] || {};
+      var list = Object.keys(vmap).map(function (k) {
+        var raw = vmap[k];
+        var offers = Object.keys(raw._offers).map(function (ok) { return raw._offers[ok]; }).sort(offerCmp);
+        var b = bounds(raw._prices, base);
+        return { variant: raw.variant, count: raw.count, min_price: b.min_price, max_price: b.max_price, offers: offers };
+      }).sort(function (a, b) { return (b.count - a.count) || ((a.min_price || 1e12) - (b.min_price || 1e12)) || a.variant.localeCompare(b.variant); });
+      var plainOffers = !it.has_custom_option
+        ? list.reduce(function (acc, v) { return acc.concat(v.offers); }, []).sort(offerCmp)
+        : [];
+      var ib = bounds(itemPrices[it.item_id], base);
       return {
         item_id: it.item_id,
         item_name: it.item_name,
@@ -1086,9 +1175,12 @@ var Service = {
         image_url: it.image_url || '',
         description: it.description || '',
         unit: it.unit || defaultUnitForName_(it.item_name),
-        base_price: Number(it.base_price) || 0,
+        base_price: base,
+        min_price: ib.min_price,
+        max_price: ib.max_price,
         available_count: counts[it.item_id] || 0,
-        variants: it.has_custom_option ? list : []
+        variants: it.has_custom_option ? list : [],
+        offers: plainOffers
       };
     });
     var media = Db.hasSheet('Storefront_Media')

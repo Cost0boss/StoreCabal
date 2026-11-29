@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Undo2, RefreshCw, ChevronDown, ListPlus, LogOut, ListOrdered, Layers } from 'lucide-react';
+import { Undo2, RefreshCw, ChevronDown, ListPlus, LogOut, ListOrdered, Layers, Tag } from 'lucide-react';
 import FlowSteps from '../../components/FlowSteps.jsx';
 import { api } from '../../services/api.js';
 import { Badge, Button, Card, Confirm, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../../components/ui.jsx';
-import { fmtDate, fmtUnit } from '../../utils/format.js';
+import { fmtDate, fmtPrice, fmtUnit } from '../../utils/format.js';
 
 const FILTERS = [
   ['ACTIVE', 'กำลังขาย'], ['AVAILABLE', 'ในคิว'], ['RESERVED', 'ติดจอง'], ['SOLD', 'ขายแล้ว'], ['WITHDRAWN', 'ถอนออก'], ['ALL', 'ทั้งหมด']
@@ -22,16 +22,18 @@ function buildGroups(rows) {
   const m = new Map();
   rows.forEach((r) => {
     let k;
+    const price = Number(r.price_cost) || 0;
     if (r.status === 'AVAILABLE') k = `AVAILABLE|${r.lot_id || r.stock_uid}`;
-    else if (r.status === 'STOCKED') k = `STOCKED|${r.item_id}|${norm(r.custom_note)}`;
-    else k = [r.status, r.item_id, norm(r.custom_note), r.order_ref].join('|');
-    if (!m.has(k)) m.set(k, { key: k, status: r.status, item_name: r.item_name, unit: r.unit, note: r.custom_note, order_ref: r.order_ref, items: [] });
+    else if (r.status === 'STOCKED') k = `STOCKED|${r.item_id}|${norm(r.custom_note)}|${price}`;
+    else k = [r.status, r.item_id, norm(r.custom_note), r.order_ref, price].join('|');
+    if (!m.has(k)) m.set(k, { key: k, status: r.status, item_name: r.item_name, unit: r.unit, note: r.custom_note, price_cost: price, order_ref: r.order_ref, items: [] });
     m.get(k).items.push(r);
   });
   const list = [...m.values()];
   list.forEach((g) => {
     g.items.sort(byCreated);
     g.pos = g.items[0].queue_position; g.total = g.items[0].queue_total;
+    g.price_cost = Number(g.items[0].price_cost) || 0;
     g.latest = g.items.reduce((x, i) => (i.updated_at > x ? i.updated_at : x), '');
   });
   const rank = { AVAILABLE: 0, STOCKED: 1, RESERVED: 2, SOLD: 3, WITHDRAWN: 4 };
@@ -58,7 +60,8 @@ function QueueChip({ g }) {
 const MODES = {
   enqueue: { title: 'เข้าคิวขาย', btn: (n) => `เข้าคิว ${n} ชิ้น (1 คิว)`, note: 'ชิ้นที่เลือกจะเข้าคิวพร้อมกันเป็น 1 ล็อต = 1 คิว ต่อท้ายคิวปัจจุบัน', danger: false, default: 'all' },
   unqueue: { title: 'ออกจากคิว', btn: (n) => `ออกจากคิว ${n} ชิ้น`, note: 'ของจะกลับเข้าคลัง และเสียตำแหน่งคิวเดิม ถ้าจะเข้าคิวใหม่ต้องต่อท้ายคิว', danger: true, default: 'all' },
-  withdraw: { title: 'ถอนของออก', btn: (n) => `ถอนออก ${n} ชิ้น`, note: 'ถอนออกจากระบบถาวร ไม่สามารถนำกลับมาได้', danger: true, default: 1 }
+  withdraw: { title: 'ถอนของออก', btn: (n) => `ถอนออก ${n} ชิ้น`, note: 'ถอนออกจากระบบถาวร ไม่สามารถนำกลับมาได้', danger: true, default: 1 },
+  price: { title: 'ตั้งราคาของล็อตนี้', btn: () => 'บันทึกราคาใหม่', note: 'อัปเดตราคาขายเฉพาะล็อตนี้ (ตำแหน่งคิวไม่เปลี่ยนแปลง)', danger: false, default: 'all' }
 };
 
 export default function MyStock({ goTo }) {
@@ -66,8 +69,9 @@ export default function MyStock({ goTo }) {
   const { data, error, loading, reload } = useAsync(() => api.myStock(), []);
   const [filter, setFilter] = useState('ACTIVE');
   const [open, setOpen] = useState({});
-  const [dlg, setDlg] = useState(null);   // { mode, label, items }
+  const [dlg, setDlg] = useState(null);   // { mode, label, unit, items }
   const [qty, setQty] = useState(1);
+  const [dlgPrice, setDlgPrice] = useState('');
   const [busy, setBusy] = useState(false);
 
   const match = (r, f) => (f === 'ALL' ? true : f === 'ACTIVE' ? ACTIVE.includes(r.status) : r.status === f);
@@ -77,8 +81,9 @@ export default function MyStock({ goTo }) {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const ask = (mode, g, items = g.items) => {
-    setDlg({ mode, label: `${g.item_name}${g.note ? ` (${g.note})` : ''}`, items: [...items].sort(byCreated) });
+    setDlg({ mode, label: `${g.item_name}${g.note ? ` (${g.note})` : ''}`, unit: g.unit, items: [...items].sort(byCreated) });
     setQty(MODES[mode].default === 'all' ? items.length : 1);
+    setDlgPrice(g.price_cost > 0 ? String(g.price_cost) : '');
   };
   const n = dlg ? Math.max(1, Math.min(Math.floor(Number(qty)) || 1, dlg.items.length)) : 0;
   // enqueue: oldest pieces first · unqueue/withdraw: take from the BACK so front pieces keep their place
@@ -88,7 +93,11 @@ export default function MyStock({ goTo }) {
     setBusy(true);
     const uids = chosen.map((c) => c.stock_uid);
     try {
-      if (dlg.mode === 'enqueue') { await api.enqueue(uids); toast(`เข้าคิวแล้ว ${uids.length} ชิ้น = 1 คิว`); }
+      if (dlg.mode === 'price') {
+        const nextPrice = Number(dlgPrice) > 0 ? Number(dlgPrice) : 0;
+        await api.updateStockPrice(dlg.items.map((c) => c.stock_uid), nextPrice);
+        toast(`อัปเดตราคาเป็น ${nextPrice > 0 ? `฿${fmtPrice(nextPrice)}` : 'ราคากลาง/สอบถาม'} แล้ว`);
+      } else if (dlg.mode === 'enqueue') { await api.enqueue(uids); toast(`เข้าคิวแล้ว ${uids.length} ชิ้น = 1 คิว`); }
       else if (dlg.mode === 'unqueue') { await api.unqueue(uids); toast(`ย้ายกลับคลัง ${uids.length} ชิ้นแล้ว`); }
       else { await api.withdraw(uids); toast(`ถอนออก ${uids.length} ชิ้นแล้ว`); }
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); setDlg(null); reload(); }
@@ -97,17 +106,23 @@ export default function MyStock({ goTo }) {
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const Actions = ({ g }) => (
     <div className="flex flex-wrap justify-end gap-1.5">
+      {g.status === 'AVAILABLE' && <Button variant="ghost" className="!px-2.5 !py-1 text-xs !text-gold-300" onClick={() => ask('price', g)}><Tag size={13} />แก้ราคา</Button>}
       {g.status === 'AVAILABLE' && <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => ask('unqueue', g)}><LogOut size={13} />ออกจากคิว</Button>}
       {g.status === 'AVAILABLE' && <Button variant="danger" className="!px-2.5 !py-1 text-xs" onClick={() => ask('withdraw', g)}><Undo2 size={13} />ถอน</Button>}
     </div>
   );
   const Name = ({ g }) => (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <div>
         <div className="font-medium text-slate-100">{g.item_name}{g.note && <span className="ml-1.5 text-xs text-gold-400">{g.note}</span>}</div>
         {g.order_ref && <div className="text-[11px] text-slate-500">ออเดอร์ {g.order_ref}</div>}
       </div>
       <span className="rounded-md bg-ink-700 border border-ink-600 px-2 py-0.5 text-sm font-bold text-slate-100 tabular-nums">× {g.items.length} {fmtUnit(g.unit)}</span>
+      {g.price_cost > 0 && (
+        <span className="rounded-md bg-gold-500/15 border border-gold-500/35 px-2 py-0.5 text-xs font-bold text-gold-300 tabular-nums">
+          ฿{fmtPrice(g.price_cost)} / {fmtUnit(g.unit)}
+        </span>
+      )}
     </div>
   );
   const piecesAction = (g) => (p) => ask('withdraw', g, [p]);
@@ -190,8 +205,13 @@ export default function MyStock({ goTo }) {
         confirmLabel={dlg ? MODES[dlg.mode].btn(n) : ''} onCancel={() => setDlg(null)} onConfirm={run}
         body={dlg && (
           <div className="space-y-3">
-            <div><b className="text-slate-200">{dlg.label}</b> · {dlg.items.length} ชิ้น</div>
-            {dlg.items.length > 1 && (
+            <div><b className="text-slate-200">{dlg.label}</b> · {dlg.items.length} {fmtUnit(dlg.unit)}</div>
+            {dlg.mode === 'price' ? (
+              <div>
+                <label>ราคาต่อ {fmtUnit(dlg.unit)} (บาท)</label>
+                <input type="number" min="0" step="any" autoFocus placeholder="0 = ใช้ราคากลาง/สอบถาม" value={dlgPrice} onChange={(e) => setDlgPrice(e.target.value)} />
+              </div>
+            ) : dlg.items.length > 1 && (
               <div>
                 <label>จำนวนกี่ชิ้น</label>
                 <QtyInput value={qty} onChange={setQty} max={dlg.items.length} />

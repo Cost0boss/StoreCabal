@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ListPlus, PackagePlus, Undo2, CheckCircle2, ListOrdered, Warehouse, ArrowRight } from 'lucide-react';
+import { ListPlus, PackagePlus, Undo2, CheckCircle2, ListOrdered, Warehouse, ArrowRight, Tag } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { Button, Card, Confirm, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import FlowSteps from '../../components/FlowSteps.jsx';
 import { norm } from '../../utils/variant.js';
-import { fmtUnit } from '../../utils/format.js';
+import { fmtPrice, fmtUnit } from '../../utils/format.js';
 
 const byCreated = (a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
 
@@ -17,20 +17,23 @@ export default function Enqueue({ goTo, params }) {
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [askWithdraw, setAskWithdraw] = useState(false);
+  const [askPrice, setAskPrice] = useState(false);
+  const [dlgPrice, setDlgPrice] = useState('');
   const [done, setDone] = useState(null);
 
-  // warehouse = STOCKED pieces, one card per item + variant
+  // warehouse = STOCKED pieces, one card per item + variant + price
   const groups = useMemo(() => {
     const m = new Map();
     (stock.data || []).filter((r) => r.status === 'STOCKED').forEach((r) => {
-      const k = `${r.item_id}|${norm(r.custom_note)}`;
-      if (!m.has(k)) m.set(k, { key: k, item_id: r.item_id, item_name: r.item_name, unit: r.unit, note: r.custom_note, items: [] });
+      const price = Number(r.price_cost) || 0;
+      const k = `${r.item_id}|${norm(r.custom_note)}|${price}`;
+      if (!m.has(k)) m.set(k, { key: k, item_id: r.item_id, item_name: r.item_name, unit: r.unit, note: r.custom_note, price_cost: price, items: [] });
       m.get(k).items.push(r);
     });
-    return [...m.values()].map((g) => ({ ...g, items: g.items.sort(byCreated) })).sort((a, b) => a.item_name.localeCompare(b.item_name, 'th') || norm(a.note).localeCompare(norm(b.note)));
+    return [...m.values()].map((g) => ({ ...g, items: g.items.sort(byCreated) })).sort((a, b) => a.item_name.localeCompare(b.item_name, 'th') || norm(a.note).localeCompare(norm(b.note)) || a.price_cost - b.price_cost);
   }, [stock.data]);
 
-  const g = groups.find((x) => x.key === sel);
+  const g = groups.find((x) => x.key === sel) || (sel ? groups.find((x) => x.key.startsWith(`${sel}|`)) : null);
   useEffect(() => { // keep a valid selection: requested focus → else first card
     if (!stock.data) return;
     if (!g && groups.length) setSel(groups[0].key);
@@ -61,6 +64,20 @@ export default function Enqueue({ goTo, params }) {
       toast(`ถอนออกจากคลัง ${n} ชิ้นแล้ว`);
       stock.reload();
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); setAskWithdraw(false); }
+  };
+  const openPriceDlg = () => {
+    setDlgPrice(g.price_cost > 0 ? String(g.price_cost) : '');
+    setAskPrice(true);
+  };
+  const savePrice = async () => {
+    setBusy(true);
+    try {
+      const nextPrice = Number(dlgPrice) > 0 ? Number(dlgPrice) : 0;
+      await api.updateStockPrice(g.items.map((p) => p.stock_uid), nextPrice);
+      toast(`อัปเดตราคาเป็น ${nextPrice > 0 ? `฿${fmtPrice(nextPrice)}` : 'ราคากลาง/สอบถาม'} แล้ว`);
+      setSel(`${g.item_id}|${norm(g.note)}|${nextPrice}`);
+      stock.reload();
+    } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); setAskPrice(false); }
   };
 
   const total = groups.reduce((x, grp) => x + grp.items.length, 0);
@@ -104,9 +121,16 @@ export default function Enqueue({ goTo, params }) {
                           <div className="font-semibold text-slate-100 truncate">{grp.item_name}</div>
                           {grp.note && <div className="text-xs font-semibold text-gold-400">{grp.note}</div>}
                         </div>
-                        <span className="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sm font-bold text-sky-300 tabular-nums">× {grp.items.length}</span>
+                        <span className="rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-sm font-bold text-sky-300 tabular-nums shrink-0">× {grp.items.length}</span>
                       </div>
-                      <div className="mt-2 text-[11px] text-slate-500">{ahead ? `ในคิวตอนนี้ ${ahead} คิว` : 'ยังไม่มีใครเข้าคิวรุ่นนี้'}</div>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-500">{ahead ? `ในคิวตอนนี้ ${ahead} คิว` : 'ยังไม่มีใครเข้าคิวรุ่นนี้'}</span>
+                        {grp.price_cost > 0 && (
+                          <span className="rounded bg-gold-500/15 border border-gold-500/30 px-1.5 py-0.5 font-bold text-gold-300 tabular-nums">
+                            ฿{fmtPrice(grp.price_cost)} / {fmtUnit(grp.unit)}
+                          </span>
+                        )}
+                      </div>
                     </button>
                   </li>
                 );
@@ -117,10 +141,20 @@ export default function Enqueue({ goTo, params }) {
           {g && (
             <div className="lg:sticky lg:top-6 animate-fade-up" style={{ animationDelay: '140ms' }}>
               <div className="card p-4 space-y-4">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100"><ListPlus size={16} className="text-arcane-400" />เข้าคิวขาย</div>
-                <div className="rounded-lg border border-ink-600 bg-ink-900/50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-100"><ListPlus size={16} className="text-arcane-400" />เข้าคิวขาย</div>
+                  <button type="button" onClick={openPriceDlg} className="inline-flex items-center gap-1 rounded-md border border-gold-500/35 bg-gold-500/10 hover:bg-gold-500/20 px-2 py-1 text-[11px] font-semibold text-gold-300 transition">
+                    <Tag size={12} />แก้ราคา
+                  </button>
+                </div>
+                <div className="rounded-lg border border-ink-600 bg-ink-900/50 p-3 space-y-1">
                   <div className="font-semibold text-gold-400">{label(g)}</div>
-                  <div className="text-xs text-slate-500">ในคลัง {g.items.length} {fmtUnit(g.unit)}</div>
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span>ในคลัง {g.items.length} {fmtUnit(g.unit)}</span>
+                    <span className="font-semibold text-gold-300 tabular-nums">
+                      {g.price_cost > 0 ? `฿${fmtPrice(g.price_cost)} / ${fmtUnit(g.unit)}` : 'ยังไม่ตั้งราคา'}
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-400 mb-1.5">จำนวนที่จะเข้าคิว</div>
@@ -130,7 +164,7 @@ export default function Enqueue({ goTo, params }) {
                   <span className="text-xs text-slate-400">{n} {fmtUnit(g.unit)} <ArrowRight size={12} className="inline" /> 1 คิว</span>
                   <span key={`${sel}-${lotsAhead(g)}`} className="text-sm font-bold text-gold-400 animate-pop-in">ได้คิวที่ {lotsAhead(g) + 1}</span>
                 </div>
-                <Button variant="gold" className="w-full" loading={busy && !askWithdraw} onClick={enqueue}><ListPlus size={16} />เข้าคิว {n} {fmtUnit(g.unit)}</Button>
+                <Button variant="gold" className="w-full" loading={busy && !askWithdraw && !askPrice} onClick={enqueue}><ListPlus size={16} />เข้าคิว {n} {fmtUnit(g.unit)}</Button>
                 <button type="button" onClick={() => setAskWithdraw(true)} className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-rose-300 transition">
                   <Undo2 size={13} />ถอน {n} ชิ้นออกจากคลัง
                 </button>
@@ -142,6 +176,17 @@ export default function Enqueue({ goTo, params }) {
 
       <Confirm open={askWithdraw} danger loading={busy} title="ถอนออกจากคลัง" confirmLabel={`ถอนออก ${n} ชิ้น`} onCancel={() => setAskWithdraw(false)} onConfirm={withdraw}
         body={g && <>ถอน <b className="text-slate-200">{label(g)}</b> {n} ชิ้นออกจากระบบถาวร</>} />
+
+      <Confirm open={askPrice} loading={busy} title="ตั้งราคาขายของรายการนี้" confirmLabel="บันทึกราคา" onCancel={() => setAskPrice(false)} onConfirm={savePrice}
+        body={g && (
+          <div className="space-y-3">
+            <div><b className="text-slate-200">{label(g)}</b> · {g.items.length} {fmtUnit(g.unit)}</div>
+            <div>
+              <label>ราคาต่อ {fmtUnit(g.unit)} (บาท)</label>
+              <input type="number" min="0" step="any" autoFocus placeholder="0 = ใช้ราคากลาง/สอบถาม" value={dlgPrice} onChange={(e) => setDlgPrice(e.target.value)} />
+            </div>
+          </div>
+        )} />
     </>
   );
 }

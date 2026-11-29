@@ -4,7 +4,7 @@ import { api } from '../../services/api.js';
 import { Button, Card, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../../components/ui.jsx';
 import FlowSteps from '../../components/FlowSteps.jsx';
 import { EX_OPTIONS, PLUS_OPTIONS, SLOT_OPTIONS, buildVariant, norm } from '../../utils/variant.js';
-import { fmtUnit } from '../../utils/format.js';
+import { fmtPrice, fmtUnit } from '../../utils/format.js';
 
 const chip = (on) => `rounded-lg border px-3 py-1.5 text-sm transition active:scale-95 ${on
   ? 'border-arcane-500/70 bg-arcane-600/25 text-arcane-400 font-semibold shadow shadow-arcane-600/20'
@@ -31,6 +31,7 @@ export default function AddStock({ goTo }) {
   const [ex, setEx] = useState('');
   const [plus, setPlus] = useState('');
   const [slot, setSlot] = useState('');
+  const [priceCost, setPriceCost] = useState('');
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // last successful add → success panel
@@ -45,17 +46,26 @@ export default function AddStock({ goTo }) {
   const note = item?.has_custom_option ? buildVariant(ex, plus, slot) : '';
   const label = item ? `${item.item_name}${note ? ` ${note}` : ''}` : '';
   const count = Math.max(1, Math.floor(Number(qty)) || 1);
+  const unitPrice = Number(priceCost) > 0 ? Number(priceCost) : 0;
 
   if (loading && !items) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
-  const pick = (id) => { setItemId(id); setEx(''); setPlus(''); setSlot(''); setDone(null); };
+  const pick = (id) => {
+    const nextItem = (items || []).find((i) => i.item_id === id);
+    setItemId(id);
+    setEx('');
+    setPlus('');
+    setSlot('');
+    setPriceCost(nextItem?.base_price > 0 ? String(nextItem.base_price) : '');
+    setDone(null);
+  };
   const submit = async () => {
     setBusy(true);
     try {
-      const r = await api.addStock({ item_id: itemId, qty: count, custom_note: note });
+      const r = await api.addStock({ item_id: itemId, qty: count, custom_note: note, price_cost: unitPrice });
       toast(`เก็บเข้าคลัง ${r.created.length} ชิ้นแล้ว`);
-      setDone({ label, count: r.created.length, focus: `${itemId}|${norm(note)}` });
+      setDone({ label, count: r.created.length, unitPrice, unit, focus: `${itemId}|${norm(note)}|${unitPrice}` });
       setQty(1);
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
   };
@@ -121,9 +131,28 @@ export default function AddStock({ goTo }) {
             )}
 
             {item && (
-              <Step n={item.has_custom_option ? 3 : 2} title={`จำนวน (${unit})`} hint="ระบบเก็บทีละหน่วย แต่ละหน่วยมีรหัส stock_uid ของตัวเอง">
-                <div className="max-w-xs"><QtyInput value={qty} onChange={setQty} max={200} showMax={false} /></div>
-              </Step>
+              <>
+                <Step n={item.has_custom_option ? 3 : 2} title={`จำนวน (${unit})`} hint="ระบบเก็บทีละหน่วย แต่ละหน่วยมีรหัส stock_uid ของตัวเอง">
+                  <div className="max-w-xs"><QtyInput value={qty} onChange={setQty} max={200} showMax={false} /></div>
+                </Step>
+
+                <Step
+                  n={item.has_custom_option ? 4 : 3}
+                  title={`ราคาของคุณ (บาท / ${unit})`}
+                  hint={note ? `ตั้งราคาเฉพาะรุ่น "${note}" ได้ · เว้นว่างหรือ 0 เพื่อใช้ราคากลาง/สอบถาม` : 'ตั้งราคาเฉพาะของคุณได้ · เว้นว่างหรือ 0 เพื่อใช้ราคากลาง/สอบถาม'}
+                >
+                  <div className="max-w-xs">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder={item.base_price > 0 ? String(item.base_price) : '0'}
+                      value={priceCost}
+                      onChange={(e) => setPriceCost(e.target.value)}
+                    />
+                  </div>
+                </Step>
+              </>
             )}
           </div>
         </Card>
@@ -133,12 +162,20 @@ export default function AddStock({ goTo }) {
           <div className="card p-4 space-y-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-100"><Warehouse size={16} className="text-sky-300" />สรุปก่อนเก็บเข้าคลัง</div>
             {item ? (
-              <div className="rounded-lg border border-ink-600 bg-ink-900/50 p-3">
-                <div className="text-xs text-slate-500">ไอเทม</div>
-                <div className="font-semibold text-gold-400">{label}</div>
-                <div className="mt-2 flex items-baseline justify-between">
+              <div className="rounded-lg border border-ink-600 bg-ink-900/50 p-3 space-y-2">
+                <div>
+                  <div className="text-xs text-slate-500">ไอเทม</div>
+                  <div className="font-semibold text-gold-400">{label}</div>
+                </div>
+                <div className="flex items-baseline justify-between">
                   <span className="text-xs text-slate-500">จำนวน</span>
                   <span key={count} className="text-2xl font-bold text-slate-100 tabular-nums animate-pop-in">× {count} {unit}</span>
+                </div>
+                <div className="flex items-baseline justify-between border-t border-ink-700 pt-2">
+                  <span className="text-xs text-slate-500">ราคาของคุณ</span>
+                  <span className="text-sm font-bold text-gold-300 tabular-nums">
+                    {unitPrice > 0 ? `฿${fmtPrice(unitPrice)} / ${unit}` : (item.base_price > 0 ? `ราคากลาง ฿${fmtPrice(item.base_price)}` : 'ยังไม่ตั้งราคา')}
+                  </span>
                 </div>
               </div>
             ) : <p className="text-sm text-slate-500">เลือกไอเทมก่อน</p>}

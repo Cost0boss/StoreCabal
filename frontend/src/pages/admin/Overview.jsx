@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Boxes, Lock, BadgeCheck, RefreshCw, PackagePlus, SlidersHorizontal, ListPlus, Undo2, Trash2 } from 'lucide-react';
+import { Boxes, Lock, BadgeCheck, RefreshCw, PackagePlus, SlidersHorizontal, ListPlus, Undo2, Trash2, Tag } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { Badge, Button, Card, Confirm, Empty, ErrorBox, Field, QtyInput, Spinner, Stat, useAsync, useToast } from '../../components/ui.jsx';
-import { fmtGame, fmtNum, fmtUnit } from '../../utils/format.js';
+import { fmtGame, fmtNum, fmtPrice, fmtUnit } from '../../utils/format.js';
 import { EX_OPTIONS, PLUS_OPTIONS, SLOT_OPTIONS, buildVariant } from '../../utils/variant.js';
 
 const chip = (on) => `rounded-lg border px-2.5 py-1 text-xs transition active:scale-95 ${on
@@ -83,7 +83,8 @@ export default function Overview() {
 }
 
 const ADJUST_META = {
-  set_qty: { title: 'ปรับจำนวนสต็อก', label: 'บันทึกจำนวนใหม่', danger: false },
+  set_qty: { title: 'ปรับจำนวน / ราคาสต็อก', label: 'บันทึกการเปลี่ยนแปลง', danger: false },
+  set_price: { title: 'ตั้งราคาขายของรายการนี้', label: 'บันทึกราคาใหม่', danger: false },
   enqueue: { title: 'นำของเข้าคิวขาย', label: 'เข้าคิวขาย', danger: false },
   unqueue: { title: 'นำออกจากคิวคืนคลัง', label: 'คืนเข้าคลัง', danger: false },
   withdraw: { title: 'ถอนสต็อกออก', label: 'ถอนออก', danger: true }
@@ -99,6 +100,7 @@ function ManageUserStock({ onChanged }) {
   const [ex, setEx] = useState('');
   const [plus, setPlus] = useState('');
   const [slot, setSlot] = useState('');
+  const [priceCost, setPriceCost] = useState('');
   const [qty, setQty] = useState(1);
   const [enqueue, setEnqueue] = useState(false);
   const [busyAdd, setBusyAdd] = useState(false);
@@ -107,6 +109,7 @@ function ManageUserStock({ onChanged }) {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [dlg, setDlg] = useState(null); // { group, action }
   const [dlgQty, setDlgQty] = useState(1);
+  const [dlgPrice, setDlgPrice] = useState('');
   const [busyDlg, setBusyDlg] = useState(false);
 
   const users = stockReq.data?.users || [];
@@ -120,7 +123,11 @@ function ManageUserStock({ onChanged }) {
   }, [users, supplierId]);
 
   useEffect(() => {
-    if (!itemId && activeItems.length) setItemId(activeItems[0].item_id);
+    if (!itemId && activeItems.length) {
+      const first = activeItems[0];
+      setItemId(first.item_id);
+      setPriceCost(first.base_price > 0 ? String(first.base_price) : '');
+    }
   }, [activeItems, itemId]);
 
   const groups = useMemo(() => {
@@ -138,6 +145,15 @@ function ManageUserStock({ onChanged }) {
   const unit = fmtUnit(selItem?.unit);
   const note = selItem?.has_custom_option ? buildVariant(ex, plus, slot) : '';
 
+  const onSelectItem = (nextId) => {
+    setItemId(nextId);
+    setEx('');
+    setPlus('');
+    setSlot('');
+    const nextItem = activeItems.find((i) => i.item_id === nextId);
+    setPriceCost(nextItem?.base_price > 0 ? String(nextItem.base_price) : '');
+  };
+
   const addForUser = async (e) => {
     e.preventDefault();
     if (!supplierId || !itemId) return;
@@ -147,6 +163,7 @@ function ManageUserStock({ onChanged }) {
         supplier_id: supplierId,
         item_id: itemId,
         custom_note: note,
+        price_cost: Number(priceCost) > 0 ? Number(priceCost) : 0,
         qty: Math.max(1, Math.floor(Number(qty)) || 1),
         enqueue
       });
@@ -166,22 +183,30 @@ function ManageUserStock({ onChanged }) {
 
   const openAdjust = (group, action) => {
     setDlg({ group, action });
-    setDlgQty(action === 'set_qty' ? group.count : group.count);
+    setDlgQty(group.count);
+    setDlgPrice(group.price_cost > 0 ? String(group.price_cost) : '');
   };
 
   const runAdjust = async () => {
     if (!dlg) return;
     setBusyDlg(true);
     try {
-      await api.adminAdjustStock({
+      const initialPriceStr = dlg.group.price_cost > 0 ? String(dlg.group.price_cost) : '';
+      const nextPriceNum = Number(dlgPrice) > 0 ? Number(dlgPrice) : 0;
+      const payload = {
         supplier_id: dlg.group.supplier_id,
         item_id: dlg.group.item_id,
         custom_note: dlg.group.custom_note,
+        old_price_cost: dlg.group.price_cost,
         status: dlg.group.status,
         action: dlg.action,
         qty: Math.max(0, Math.floor(Number(dlgQty)) || 0)
-      });
-      toast('ปรับสต็อกเรียบร้อยแล้ว');
+      };
+      if (dlg.action === 'set_price' || (dlg.action === 'set_qty' && dlgPrice !== initialPriceStr)) {
+        payload.price_cost = nextPriceNum;
+      }
+      await api.adminAdjustStock(payload);
+      toast(dlg.action === 'set_price' ? 'อัปเดตราคาเรียบร้อยแล้ว' : 'ปรับสต็อกเรียบร้อยแล้ว');
       setDlg(null);
       stockReq.reload();
       onChanged?.();
@@ -206,7 +231,7 @@ function ManageUserStock({ onChanged }) {
           </Field>
 
           <Field label="เลือกไอเทม">
-            <select value={itemId} onChange={(e) => { setItemId(e.target.value); setEx(''); setPlus(''); setSlot(''); }} required>
+            <select value={itemId} onChange={(e) => onSelectItem(e.target.value)} required>
               {activeItems.map((i) => (
                 <option key={i.item_id} value={i.item_id}>{i.item_name} ({fmtUnit(i.unit)})</option>
               ))}
@@ -244,6 +269,20 @@ function ManageUserStock({ onChanged }) {
               </div>
             </div>
           )}
+
+          <Field
+            label={`ราคาต่อ ${unit} ของพ่อค้านี้ (บาท)`}
+            hint={note ? `ตั้งราคาเฉพาะ "${note}" · 0 = ใช้ราคากลาง/สอบถาม` : 'ตั้งราคาเฉพาะพ่อค้านี้ · 0 = ใช้ราคากลาง/สอบถาม'}
+          >
+            <input
+              type="number"
+              min="0"
+              step="any"
+              placeholder={selItem?.base_price > 0 ? String(selItem.base_price) : '0'}
+              value={priceCost}
+              onChange={(e) => setPriceCost(e.target.value)}
+            />
+          </Field>
 
           <Field label={`จำนวน (${unit})`} hint="เพิ่มได้ครั้งละ 1 - 200 หน่วย">
             <QtyInput value={qty} onChange={setQty} max={200} showMax={false} />
@@ -304,12 +343,28 @@ function ManageUserStock({ onChanged }) {
                     <span className="rounded-md bg-ink-700 border border-ink-600 px-2 py-0.5 text-sm font-bold text-emerald-300 tabular-nums">
                       {fmtNum(g.count)} {fmtUnit(g.unit)}
                     </span>
+                    {g.price_cost > 0 ? (
+                      <span className="rounded-md bg-gold-500/15 border border-gold-500/35 px-2 py-0.5 text-xs font-bold text-gold-300 tabular-nums">
+                        ฿{fmtPrice(g.price_cost)} / {fmtUnit(g.unit)}
+                      </span>
+                    ) : g.base_price > 0 ? (
+                      <span className="rounded-md bg-ink-800 border border-ink-600 px-2 py-0.5 text-[11px] text-slate-400 tabular-nums">
+                        ราคากลาง ฿{fmtPrice(g.base_price)}
+                      </span>
+                    ) : (
+                      <span className="rounded-md bg-ink-800 border border-ink-600 px-2 py-0.5 text-[11px] text-slate-500">
+                        ยังไม่ตั้งราคา
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => openAdjust(g, 'set_qty')}>
                     <SlidersHorizontal size={13} />ปรับจำนวน
+                  </Button>
+                  <Button variant="ghost" className="!px-2.5 !py-1 text-xs !text-gold-300 hover:!border-gold-500/50" onClick={() => openAdjust(g, 'set_price')}>
+                    <Tag size={13} />ตั้งราคา
                   </Button>
                   {g.status === 'STOCKED' ? (
                     <Button variant="gold" className="!px-2.5 !py-1 text-xs" onClick={() => openAdjust(g, 'enqueue')}>
@@ -344,18 +399,36 @@ function ManageUserStock({ onChanged }) {
               <div className="font-semibold text-slate-200">{dlg.group.shop_name}</div>
               <div className="text-xs text-slate-400">
                 {dlg.group.item_name}{dlg.group.custom_note ? ` ${dlg.group.custom_note}` : ''} · ปัจจุบัน {dlg.group.count} {fmtUnit(dlg.group.unit)}
+                {dlg.group.price_cost > 0 ? ` · ฿${fmtPrice(dlg.group.price_cost)}/${fmtUnit(dlg.group.unit)}` : ''}
               </div>
             </div>
-            <div>
-              <label>{dlg.action === 'set_qty' ? `จำนวนใหม่ที่ต้องการ (${fmtUnit(dlg.group.unit)})` : `จำนวน (${fmtUnit(dlg.group.unit)})`}</label>
-              <QtyInput
-                value={dlgQty}
-                onChange={setDlgQty}
-                min={dlg.action === 'set_qty' ? 0 : 1}
-                max={dlg.action === 'set_qty' ? dlg.group.count + 200 : dlg.group.count}
-                showMax={dlg.action !== 'set_qty'}
-              />
-            </div>
+            {dlg.action !== 'set_price' && (
+              <div>
+                <label>{dlg.action === 'set_qty' ? `จำนวนใหม่ที่ต้องการ (${fmtUnit(dlg.group.unit)})` : `จำนวน (${fmtUnit(dlg.group.unit)})`}</label>
+                <QtyInput
+                  value={dlgQty}
+                  onChange={setDlgQty}
+                  min={dlg.action === 'set_qty' ? 0 : 1}
+                  max={dlg.action === 'set_qty' ? dlg.group.count + 200 : dlg.group.count}
+                  showMax={dlg.action !== 'set_qty'}
+                />
+              </div>
+            )}
+            {(dlg.action === 'set_qty' || dlg.action === 'set_price') && (
+              <div>
+                <label>ราคาต่อ {fmtUnit(dlg.group.unit)} ของพ่อค้านี้ (บาท)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  autoFocus={dlg.action === 'set_price'}
+                  placeholder={dlg.group.base_price > 0 ? `เว้นว่างหรือ 0 = ใช้ราคากลาง ฿${fmtPrice(dlg.group.base_price)}` : '0 = ยังไม่ตั้งราคา'}
+                  value={dlgPrice}
+                  onChange={(e) => setDlgPrice(e.target.value)}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">ใช้กับรายการนี้เท่านั้น (แยกตามร้าน รุ่น EX/+ และจำนวนรู)</p>
+              </div>
+            )}
           </div>
         )}
       />

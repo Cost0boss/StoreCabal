@@ -133,7 +133,6 @@ function plan(db, p, withCandidates) {
   const qpos = lotPositions(db).pos;
   let picked; let manual = false;
   if (p.stock_uids?.length) {
-    if (!item.has_custom_option) throw new E('เลือกชิ้นเจาะจงได้เฉพาะไอเทมที่มีออปชั่นเฉพาะ');
     if (p.stock_uids.length !== qty) throw new E('จำนวนที่เลือกไม่ตรงกับจำนวนที่สั่ง');
     picked = p.stock_uids.map((u) => itemAvail.find((a) => a.stock_uid === u) || (() => { throw new E(`ชิ้น ${u} ไม่อยู่ในสถานะ AVAILABLE แล้ว`, 'CONFLICT'); })());
     manual = true;
@@ -180,6 +179,8 @@ const H = {
   add_stock(db, p, a) {
     const qty = Math.floor(Number(p.qty));
     if (!(qty >= 1) || qty > 200) throw new E('จำนวนต้องอยู่ระหว่าง 1-200');
+    const cost = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '' ? Number(p.price_cost) : 0;
+    if (!Number.isFinite(cost) || cost < 0) throw new E('ราคาต้องไม่ติดลบ');
     const item = db.items.find((i) => i.item_id === p.item_id);
     if (!item || !item.is_active) throw new E('ไม่พบไอเทมหรือถูกปิดใช้งาน');
     let note = String(p.custom_note || '').trim();
@@ -189,10 +190,29 @@ const H = {
     for (let i = 0; i < qty; i++) {
       const ts = new Date(base + i).toISOString(); const id = uid('STK');
       db.stock.push({ stock_uid: id, item_id: item.item_id, server: item.server, supplier_id: a.user_id, custom_note: note,
-        price_cost: 0, status: enqueue ? 'AVAILABLE' : 'STOCKED', created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : '' });
-      log(db, id, 'ADD', a.user_id, `${enqueue ? 'ลงและเข้าคิว' : 'ลงคลัง'} ${i + 1}/${qty}`, ts); created.push(id);
+        price_cost: cost, status: enqueue ? 'AVAILABLE' : 'STOCKED', created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : '' });
+      log(db, id, 'ADD', a.user_id, `${enqueue ? 'ลงและเข้าคิว' : 'ลงคลัง'}${cost > 0 ? ` ฿${cost}` : ''} ${i + 1}/${qty}`, ts); created.push(id);
     }
     return { created };
+  },
+  update_stock_price(db, p, a) {
+    const uids = (Array.isArray(p.stock_uids) ? p.stock_uids : [p.stock_uid]).filter(Boolean);
+    if (!uids.length) throw new E('ไม่ได้ระบุรายการ');
+    const nextPrice = Number(p.price_cost);
+    if (!Number.isFinite(nextPrice) || nextPrice < 0) throw new E('ราคาต้องไม่ติดลบ');
+    const isAdmin = a.role === 'admin';
+    const ts = now();
+    uids.forEach((u) => {
+      const s = db.stock.find((x) => x.stock_uid === u);
+      if (!s || (!isAdmin && s.supplier_id !== a.user_id)) throw new E(`ไม่พบรายการ ${u}`, 'NOT_FOUND');
+      if (s.status !== 'STOCKED' && s.status !== 'AVAILABLE') throw new E(`แก้ราคาได้เฉพาะของในคลังหรือรอขาย (${u} คือ ${s.status})`, 'CONFLICT');
+    });
+    uids.forEach((u) => {
+      const s = db.stock.find((x) => x.stock_uid === u);
+      s.price_cost = nextPrice; s.updated_at = ts;
+    });
+    log(db, uids[0], 'SET_PRICE', a.user_id, `ตั้งราคาเป็น ฿${nextPrice} (${uids.length} ชิ้น)`, ts);
+    return { updated: uids.length, price_cost: nextPrice };
   },
   my_stock(db, p, a) {
     const lp = lotPositions(db);
@@ -261,7 +281,8 @@ const H = {
       .filter((s) => (s.status === 'STOCKED' || s.status === 'AVAILABLE') && (!filterSup || s.supplier_id === filterSup))
       .sort(fifo)
       .forEach((s) => {
-        const k = `${s.supplier_id}|${s.item_id}|${norm(s.custom_note)}|${s.status}`;
+        const price = Number(s.price_cost) || 0;
+        const k = `${s.supplier_id}|${s.item_id}|${norm(s.custom_note)}|${s.status}|${price}`;
         if (!map.has(k)) {
           const it = db.items.find((i) => i.item_id === s.item_id) || {};
           map.set(k, {
@@ -271,7 +292,9 @@ const H = {
             item_id: s.item_id,
             item_name: it.item_name || s.item_id,
             unit: it.unit || 'ชิ้น',
+            base_price: Number(it.base_price) || 0,
             custom_note: s.custom_note || '',
+            price_cost: price,
             status: s.status,
             count: 0,
             updated_at: s.updated_at || s.created_at
@@ -284,7 +307,9 @@ const H = {
     const groups = [...map.values()].sort((a, b) =>
       (a.status === b.status ? 0 : a.status === 'STOCKED' ? -1 : 1) ||
       a.shop_name.localeCompare(b.shop_name, 'th') ||
-      a.item_name.localeCompare(b.item_name, 'th')
+      a.item_name.localeCompare(b.item_name, 'th') ||
+      a.custom_note.localeCompare(b.custom_note, 'th') ||
+      a.price_cost - b.price_cost
     );
     return { users: db.users.filter((u) => u.status === 'active').map(pub), groups };
   },
@@ -293,6 +318,8 @@ const H = {
     if (!u) throw new E('ไม่พบผู้ใช้', 'NOT_FOUND');
     const qty = Math.floor(Number(p.qty));
     if (!(qty >= 1) || qty > 200) throw new E('จำนวนต้องอยู่ระหว่าง 1-200');
+    const cost = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '' ? Number(p.price_cost) : 0;
+    if (!Number.isFinite(cost) || cost < 0) throw new E('ราคาต้องไม่ติดลบ');
     const item = db.items.find((i) => i.item_id === p.item_id);
     if (!item || !item.is_active) throw new E('ไม่พบไอเทมหรือถูกปิดใช้งาน');
     const note = item.has_custom_option ? String(p.custom_note || '').trim().slice(0, 500) : '';
@@ -301,8 +328,8 @@ const H = {
     for (let i = 0; i < qty; i++) {
       const ts = new Date(base + i).toISOString(); const id = uid('STK');
       db.stock.push({ stock_uid: id, item_id: item.item_id, server: GAME_NAME, supplier_id: u.user_id, custom_note: note,
-        price_cost: 0, status: enqueue ? 'AVAILABLE' : 'STOCKED', created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : '' });
-      log(db, id, 'ADD', a.user_id, `Admin เพิ่มให้ ${u.shop_name}${enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)'} ${i + 1}/${qty}`, ts);
+        price_cost: cost, status: enqueue ? 'AVAILABLE' : 'STOCKED', created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: enqueue ? ts : '' });
+      log(db, id, 'ADD', a.user_id, `Admin เพิ่มให้ ${u.shop_name}${enqueue ? ' (เข้าคิว)' : ' (เข้าคลัง)'}${cost > 0 ? ` ฿${cost}` : ''} ${i + 1}/${qty}`, ts);
     }
     return { created: qty };
   },
@@ -315,14 +342,44 @@ const H = {
     if (st !== 'STOCKED' && st !== 'AVAILABLE') throw new E('ปรับได้เฉพาะ STOCKED หรือ AVAILABLE');
     const noteNorm = norm(p.custom_note);
     const note = item.has_custom_option ? String(p.custom_note || '').trim().slice(0, 500) : '';
+    const hasOldPrice = p.old_price_cost !== undefined && p.old_price_cost !== null && p.old_price_cost !== '';
+    const oldPrice = hasOldPrice ? Number(p.old_price_cost) || 0 : null;
+    const hasNextPrice = p.price_cost !== undefined && p.price_cost !== null && p.price_cost !== '';
+    const nextPrice = hasNextPrice ? Number(p.price_cost) : null;
+    if (hasNextPrice && (!Number.isFinite(nextPrice) || nextPrice < 0)) throw new E('ราคาต้องไม่ติดลบ');
+
     const matches = db.stock.map((s, _i) => ({ ...s, _i }))
-      .filter((s) => s.supplier_id === u.user_id && s.item_id === item.item_id && norm(s.custom_note) === noteNorm && s.status === st)
+      .filter((s) => s.supplier_id === u.user_id && s.item_id === item.item_id && norm(s.custom_note) === noteNorm && s.status === st && (oldPrice === null || (Number(s.price_cost) || 0) === oldPrice))
       .sort(st === 'AVAILABLE' ? qfifo : fifo);
-    const qty = Math.floor(Number(p.qty));
     const tsNow = now();
+
+    if (p.action === 'set_price') {
+      if (!hasNextPrice) throw new E('ต้องระบุราคาที่ต้องการตั้ง');
+      if (!matches.length) throw new E('ไม่พบรายการที่ต้องการแก้ราคา', 'NOT_FOUND');
+      matches.forEach((r) => {
+        const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+        s.price_cost = nextPrice; s.updated_at = tsNow;
+      });
+      log(db, matches[0].stock_uid, 'SET_PRICE', a.user_id, `Admin ตั้งราคา ${u.shop_name} (${item.item_name}${note ? ` ${note}` : ''}) เป็น ฿${nextPrice}`, tsNow);
+      return { updated: matches.length, price_cost: nextPrice };
+    }
+
+    const qty = Math.floor(Number(p.qty));
 
     if (p.action === 'set_qty') {
       if (!(qty >= 0)) throw new E('จำนวนต้องไม่ติดลบ');
+      const keepSlice = matches.slice(0, Math.min(qty, matches.length));
+      const effectivePrice = hasNextPrice ? nextPrice : (Number(matches[0]?.price_cost) || 0);
+      let priceUpdated = 0;
+      if (hasNextPrice && keepSlice.length) {
+        keepSlice.forEach((r) => {
+          const s = db.stock.find((x) => x.stock_uid === r.stock_uid);
+          if ((Number(s.price_cost) || 0) !== nextPrice) {
+            s.price_cost = nextPrice; s.updated_at = tsNow; priceUpdated++;
+          }
+        });
+        if (priceUpdated > 0) log(db, keepSlice[0].stock_uid, 'SET_PRICE', a.user_id, `Admin ตั้งราคา ${u.shop_name} (${item.item_name}${note ? ` ${note}` : ''}) เป็น ฿${nextPrice}`, tsNow);
+      }
       if (qty > matches.length) {
         const diff = qty - matches.length;
         if (diff > 200) throw new E('เพิ่มต่อครั้งได้ไม่เกิน 200');
@@ -331,10 +388,10 @@ const H = {
         for (let i = 0; i < diff; i++) {
           const ts = new Date(base + i).toISOString(); const id = uid('STK');
           db.stock.push({ stock_uid: id, item_id: item.item_id, server: GAME_NAME, supplier_id: u.user_id, custom_note: note,
-            price_cost: 0, status: st, created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: st === 'AVAILABLE' ? ts : '' });
+            price_cost: effectivePrice, status: st, created_at: ts, updated_at: ts, order_ref: '', lot_id: lot, queued_at: st === 'AVAILABLE' ? ts : '' });
           log(db, id, 'ADD', a.user_id, `Admin ปรับเพิ่มสต็อกให้ ${u.shop_name}`, ts);
         }
-        return { added: diff, count: qty };
+        return { added: diff, count: qty, price_updated: priceUpdated };
       }
       if (qty < matches.length) {
         const rem = matches.slice(qty);
@@ -343,9 +400,9 @@ const H = {
           s.status = 'WITHDRAWN'; s.lot_id = ''; s.queued_at = ''; s.updated_at = tsNow;
           log(db, s.stock_uid, 'WITHDRAW', a.user_id, `Admin ปรับลดสต็อกของ ${u.shop_name}`, tsNow);
         });
-        return { removed: rem.length, count: qty };
+        return { removed: rem.length, count: qty, price_updated: priceUpdated };
       }
-      return { unchanged: true, count: qty };
+      return { unchanged: !priceUpdated, count: qty, price_updated: priceUpdated };
     }
 
     if (!(qty >= 1) || qty > matches.length) throw new E(`จำนวนไม่ถูกต้อง (มีอยู่ ${matches.length})`);
@@ -397,10 +454,11 @@ const H = {
     const queues = new Map();
     sorted(db).forEach((s) => {
       const k = vkey(s); const it = item(s.item_id);
-      if (!queues.has(k)) queues.set(k, { key: k, item_id: s.item_id, item_name: it.item_name || s.item_id, category: it.category || '', unit: it.unit || 'ชิ้น', has_custom_option: !!it.has_custom_option, variant: s.custom_note || '', pieces: 0, lots: [] });
-      const q = queues.get(k); const lid = s.lot_id || s.stock_uid;
+      if (!queues.has(k)) queues.set(k, { key: k, item_id: s.item_id, item_name: it.item_name || s.item_id, category: it.category || '', unit: it.unit || 'ชิ้น', base_price: Number(it.base_price) || 0, has_custom_option: !!it.has_custom_option, variant: s.custom_note || '', pieces: 0, lots: [] });
+      const q = queues.get(k); const lid = s.lot_id || s.stock_uid; const lotPrice = Number(s.price_cost) || 0;
       let L = q.lots.find((x) => x.lot_id === lid);
-      if (!L) { L = { lot_id: lid, supplier_id: s.supplier_id, shop_name: shop(db, s.supplier_id), count: 0, queued_at: s.queued_at || s.created_at, uids: [] }; q.lots.push(L); }
+      if (!L) { L = { lot_id: lid, supplier_id: s.supplier_id, shop_name: shop(db, s.supplier_id), price_cost: lotPrice, count: 0, queued_at: s.queued_at || s.created_at, uids: [] }; q.lots.push(L); }
+      if (lotPrice > 0 && !(L.price_cost > 0)) L.price_cost = lotPrice;
       L.count++; L.uids.push(s.stock_uid); q.pieces++;
     });
     const res = new Map();
@@ -463,16 +521,34 @@ const H = {
   },
   public_catalog(db) {
     const avail = db.stock.filter((s) => s.status === 'AVAILABLE');
-    const counts = {}; const variants = {};
+    const baseMap = Object.fromEntries(db.items.map((it) => [it.item_id, Number(it.base_price) || 0]));
+    const counts = {}; const variantMaps = {}; const itemPrices = {};
     avail.forEach((s) => {
       counts[s.item_id] = (counts[s.item_id] || 0) + 1;
+      const basePrice = baseMap[s.item_id] || 0;
+      const eff = Number(s.price_cost) > 0 ? Number(s.price_cost) : basePrice;
+      if (eff > 0) (itemPrices[s.item_id] ||= []).push(eff);
       const k = norm(s.custom_note);
-      const map = (variants[s.item_id] ||= {});
-      const v = (map[k] ||= { variant: s.custom_note || '', count: 0 });
+      const vmap = (variantMaps[s.item_id] ||= {});
+      const v = (vmap[k] ||= { variant: s.custom_note || '', count: 0, _prices: [], _offers: {} });
       v.count++;
+      if (eff > 0) v._prices.push(eff);
+      const ok = `${s.supplier_id}|${eff}`;
+      const o = (v._offers[ok] ||= { supplier_id: s.supplier_id, shop_name: shop(db, s.supplier_id), price: eff, count: 0 });
+      o.count++;
     });
+    const bounds = (arr, fallback = 0) => (!arr || !arr.length ? { min_price: fallback, max_price: fallback } : { min_price: Math.min(...arr), max_price: Math.max(...arr) });
     const catalog = db.items.filter((i) => i.is_active).map((it) => {
-      const list = variants[it.item_id] ? Object.values(variants[it.item_id]).sort((a, b) => b.count - a.count || a.variant.localeCompare(b.variant)) : [];
+      const base = Number(it.base_price) || 0;
+      const vmap = variantMaps[it.item_id] || {};
+      const list = Object.values(vmap).map(({ _prices, _offers, ...rest }) => ({
+        ...rest,
+        ...bounds(_prices, base),
+        offers: Object.values(_offers).sort((a, b) => (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count)
+      })).sort((a, b) => b.count - a.count || (a.min_price || 1e12) - (b.min_price || 1e12) || a.variant.localeCompare(b.variant));
+      const plainOffers = !it.has_custom_option
+        ? list.flatMap((v) => v.offers).sort((a, b) => (a.price > 0 ? 0 : 1) - (b.price > 0 ? 0 : 1) || a.price - b.price || b.count - a.count)
+        : [];
       return {
         item_id: it.item_id,
         item_name: it.item_name,
@@ -482,9 +558,11 @@ const H = {
         image_url: it.image_url || '',
         description: it.description || '',
         unit: it.unit || 'ชิ้น',
-        base_price: Number(it.base_price) || 0,
+        base_price: base,
+        ...bounds(itemPrices[it.item_id], base),
         available_count: counts[it.item_id] || 0,
-        variants: it.has_custom_option ? list : []
+        variants: it.has_custom_option ? list : [],
+        offers: plainOffers
       };
     });
     const media = (db.media || []).filter((m) => m.is_active).sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || (a.created_at < b.created_at ? 1 : -1));
@@ -589,7 +667,8 @@ const H = {
 
 const ROLES = {
   me: ['admin', 'supplier'], change_password: ['admin', 'supplier'], master_items: ['admin', 'supplier'], variants: ['admin', 'supplier'],
-  supplier_dashboard: ['supplier'], add_stock: ['supplier'], my_stock: ['supplier'], withdraw: ['supplier'], enqueue: ['supplier'], unqueue: ['supplier']
+  supplier_dashboard: ['supplier'], add_stock: ['supplier'], my_stock: ['supplier'], withdraw: ['supplier'], enqueue: ['supplier'], unqueue: ['supplier'],
+  update_stock_price: ['admin', 'supplier']
 };
 
 const PUBLIC_ACTIONS = new Set(['login', 'public_catalog']);

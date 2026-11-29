@@ -81,6 +81,7 @@ export const api = {
   withdraw: (stock_uids) => call('withdraw', { stock_uids }).then(bust('variants', 'public_catalog')),
   enqueue: (stock_uids) => call('enqueue', { stock_uids }).then(bust('variants', 'public_catalog')),
   unqueue: (stock_uids) => call('unqueue', { stock_uids }).then(bust('variants', 'public_catalog')),
+  updateStockPrice: (stock_uids, price_cost) => call('update_stock_price', { stock_uids, price_cost }).then(bust('variants', 'public_catalog')),
 
   // admin
   adminOverview: () => call('admin_overview'),

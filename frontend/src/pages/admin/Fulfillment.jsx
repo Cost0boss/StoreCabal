@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, Pencil, Trash2, Swords, CheckCheck, RotateCcw, RefreshCw, ListOrdered, ClipboardCheck } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { Button, Card, Confirm, ErrorBox, QtyInput, Spinner, useAsync, useToast } from '../../components/ui.jsx';
-import { fmtDate, fmtUnit } from '../../utils/format.js';
+import { fmtDate, fmtPrice, fmtUnit } from '../../utils/format.js';
 
 const iconBtn = 'p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-ink-600 transition active:scale-90 disabled:opacity-30 disabled:pointer-events-none';
 const qLabel = (q) => `${q.item_name}${q.variant ? ` ${q.variant}` : ''}`;
@@ -16,8 +16,9 @@ export default function Fulfillment() {
   const [orderRef, setOrderRef] = useState('');
   const [mark, setMark] = useState('RESERVED');
   const [busy, setBusy] = useState('');           // which action is running
-  const [dlg, setDlg] = useState(null);           // { type:'sell'|'edit'|'remove', lot? }
+  const [dlg, setDlg] = useState(null);           // { type:'sell'|'sell_lot'|'edit'|'remove', lot? }
   const [keep, setKeep] = useState(0);
+  const [lotQty, setLotQty] = useState(1);
   const [stamp, setStamp] = useState('');
   useEffect(() => {
     const z = (n) => String(n).padStart(2, '0');
@@ -50,6 +51,18 @@ export default function Fulfillment() {
   const sell = () => act('sell', () => api.fifoConfirm({
     item_id: q.item_id, variant: q.has_custom_option ? q.variant : undefined, qty: Number(qty), order_ref: orderRef.trim(), mark
   }).then(() => setOrderRef('')), mark === 'SOLD' ? 'ปิดการขายแล้ว' : 'จองแล้ว รอปิดงานด้านล่าง');
+  const sellLot = () => {
+    const l = dlg.lot;
+    const count = Math.max(1, Math.min(Math.floor(Number(lotQty)) || 1, l.count));
+    return act('sell_lot', () => api.fifoConfirm({
+      item_id: q.item_id,
+      variant: q.has_custom_option ? q.variant : undefined,
+      qty: count,
+      stock_uids: l.uids.slice(0, count),
+      order_ref: orderRef.trim(),
+      mark
+    }).then(() => setOrderRef('')), mark === 'SOLD' ? 'ปิดการขายล็อตที่เลือกแล้ว' : 'จองล็อตที่เลือกแล้ว รอปิดงานด้านล่าง');
+  };
   const saveLot = () => act('lot', () => api.lotUpdate(dlg.lot.lot_id, dlg.type === 'remove' ? 0 : Number(keep)),
     dlg.type === 'remove' ? 'เอาล็อตออกจากคิวแล้ว (คืนคลังพ่อค้า)' : 'แก้จำนวนแล้ว ส่วนที่ลดคืนคลังพ่อค้า');
   const closeJob = (r, to) => act(`${r.key}:${to}`, () => api.orderUpdate(r.uids, to), to === 'SOLD' ? `ปิดงาน ${r.order_ref} แล้ว` : `ยกเลิกจอง ${r.order_ref} คืนคิวเดิมแล้ว`);
@@ -121,14 +134,27 @@ export default function Fulfillment() {
                       <li key={l.lot_id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors duration-300 animate-fade-up ${n ? 'border-gold-500/50 bg-gold-500/10' : 'border-ink-600 bg-ink-800'}`} style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}>
                         <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${i === 0 ? 'bg-gold-500 text-ink-950' : 'bg-ink-700 text-slate-300'}`}>{i + 1}</span>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="truncate font-medium text-slate-100">{l.shop_name}</span>
                             <span className="rounded bg-ink-700 px-1.5 text-sm font-bold text-slate-100 tabular-nums">× {l.count}</span>
+                            {Number(l.price_cost) > 0 ? (
+                              <span className="rounded bg-gold-500/15 border border-gold-500/35 px-1.5 py-0.5 text-[11px] font-bold text-gold-300 tabular-nums">
+                                ฿{fmtPrice(l.price_cost)} / {fmtUnit(q.unit)}
+                              </span>
+                            ) : q.base_price > 0 ? (
+                              <span className="rounded bg-ink-700/70 px-1.5 py-0.5 text-[11px] text-slate-400 tabular-nums">
+                                ราคากลาง ฿{fmtPrice(q.base_price)}
+                              </span>
+                            ) : null}
                             {n && <span className="rounded-full bg-gold-500 px-2 text-[11px] font-bold text-ink-950 animate-pop-in">ดึง {n}</span>}
                           </div>
                           <div className="text-[11px] text-slate-500">เข้าคิว {fmtDate(l.queued_at)}</div>
                         </div>
                         <div className="flex items-center gap-0.5">
+                          <button type="button" title="ขาย/จองเฉพาะล็อตนี้" disabled={!!busy} onClick={() => { setLotQty(Math.min(Number(qty) || 1, l.count)); setDlg({ type: 'sell_lot', lot: l }); }}
+                            className="mr-1 rounded-md border border-gold-500/35 bg-gold-500/10 hover:bg-gold-500/20 px-2 py-1 text-[11px] font-semibold text-gold-300 transition">
+                            ขายล็อตนี้
+                          </button>
                           <button className={iconBtn} title="ไปหัวคิว" disabled={i === 0 || !!busy} onClick={() => move(l, 'top')}><ChevronsUp size={16} /></button>
                           <button className={iconBtn} title="ขึ้น 1" disabled={i === 0 || !!busy} onClick={() => move(l, 'up')}>{b('up') ? <RefreshCw size={16} className="animate-spin" /> : <ChevronUp size={16} />}</button>
                           <button className={iconBtn} title="ลง 1" disabled={i === q.lots.length - 1 || !!busy} onClick={() => move(l, 'down')}>{b('down') ? <RefreshCw size={16} className="animate-spin" /> : <ChevronDown size={16} />}</button>
@@ -173,6 +199,21 @@ export default function Fulfillment() {
 
       <Confirm open={dlg?.type === 'sell'} loading={busy === 'sell'} title={mark === 'SOLD' ? 'ยืนยันขาย' : 'ยืนยันจอง'} confirmLabel="ยืนยัน" onCancel={() => setDlg(null)} onConfirm={sell}
         body={q && <>{mark === 'SOLD' ? 'ขาย' : 'จอง'} <b className="text-slate-200">{qLabel(q)} × {Math.min(Number(qty) || 0, q.pieces)}</b> ชื่อออเดอร์ <b className="text-slate-200">{orderRef.trim() || `${qLabel(q)} ${stamp}`}</b> จากหัวคิว ระบบจะตรวจคิวล่าสุดอีกครั้งก่อนบันทึก</>} />
+      <Confirm open={dlg?.type === 'sell_lot'} loading={busy === 'sell_lot'} title={`${mark === 'SOLD' ? 'ขาย' : 'จอง'}ล็อตของ ${dlg?.lot?.shop_name || ''}`}
+        confirmLabel={`${mark === 'SOLD' ? 'ขาย' : 'จอง'} ${Math.max(1, Math.min(Number(lotQty) || 1, dlg?.lot?.count || 1))} ${fmtUnit(q?.unit)}`}
+        onCancel={() => setDlg(null)} onConfirm={sellLot}
+        body={dlg?.lot && q && (
+          <div className="space-y-3">
+            <div className="text-xs text-slate-300">
+              {qLabel(q)} · ร้าน <b className="text-slate-100">{dlg.lot.shop_name}</b>
+              {Number(dlg.lot.price_cost) > 0 && <span className="ml-1.5 text-gold-400 font-semibold">(฿{fmtPrice(dlg.lot.price_cost)} / {fmtUnit(q.unit)})</span>}
+            </div>
+            <div>
+              <label>จำนวน ({fmtUnit(q.unit)})</label>
+              <QtyInput value={lotQty} onChange={setLotQty} min={1} max={dlg.lot.count} />
+            </div>
+          </div>
+        )} />
       <Confirm open={dlg?.type === 'edit'} loading={busy === 'lot'} title="แก้จำนวนในล็อต" confirmLabel={`เหลือ ${keep} ชิ้น`} onCancel={() => setDlg(null)} onConfirm={saveLot}
         body={dlg?.lot && (
           <div className="space-y-3">

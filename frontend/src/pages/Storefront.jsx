@@ -236,29 +236,47 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                             <p className="text-xs text-slate-400 line-clamp-2">{it.description}</p>
                           )}
 
-                          {/* Prominent Stock Quantity + Base Price Box */}
-                          <div className="grid grid-cols-2 gap-2 rounded-xl border border-bone/10 bg-ink-900/75 p-2.5">
-                            <div>
-                              <div className="text-[10px] uppercase tracking-wider text-ash">จำนวนคงเหลือ</div>
-                              {inStock ? (
-                                <div className="text-lg font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">
-                                  {fmtNum(it.available_count)} <span className="text-xs font-semibold text-emerald-400/80">{unit}</span>
+                          {/* Prominent Stock Quantity + Variant/Merchant Price Box */}
+                          {(() => {
+                            const lo = Number(it.min_price) > 0 ? Number(it.min_price) : (Number(it.base_price) > 0 ? Number(it.base_price) : 0);
+                            const hi = Number(it.max_price) > 0 ? Number(it.max_price) : lo;
+                            const hasRange = hi > lo;
+                            return (
+                              <div className="grid grid-cols-2 gap-2 rounded-xl border border-bone/10 bg-ink-900/75 p-2.5">
+                                <div>
+                                  <div className="text-[10px] uppercase tracking-wider text-ash">จำนวนคงเหลือ</div>
+                                  {inStock ? (
+                                    <div className="text-lg font-extrabold text-emerald-300 tabular-nums leading-tight mt-0.5">
+                                      {fmtNum(it.available_count)} <span className="text-xs font-semibold text-emerald-400/80">{unit}</span>
+                                    </div>
+                                  ) : (
+                                    <div className="text-sm font-semibold text-slate-500 mt-1">หมดชั่วคราว</div>
+                                  )}
                                 </div>
-                              ) : (
-                                <div className="text-sm font-semibold text-slate-500 mt-1">หมดชั่วคราว</div>
-                              )}
-                            </div>
-                            <div className="border-l border-bone/10 pl-2.5 text-right">
-                              <div className="text-[10px] uppercase tracking-wider text-ash">ราคาเบื้องต้น</div>
-                              {Number(it.base_price) > 0 ? (
-                                <div className="text-lg font-extrabold text-gold-400 tabular-nums leading-tight mt-0.5">
-                                  ฿{fmtPrice(it.base_price)} <span className="text-[11px] font-normal text-ash">/ {unit}</span>
+                                <div className="border-l border-bone/10 pl-2.5 text-right">
+                                  <div className="text-[10px] uppercase tracking-wider text-ash">
+                                    {hasRange ? 'ช่วงราคา' : (showVariants ? 'ราคาเริ่มต้น' : 'ราคา')}
+                                  </div>
+                                  {lo > 0 ? (
+                                    hasRange ? (
+                                      <div className="mt-0.5 leading-tight">
+                                        <div className="text-sm font-extrabold text-gold-400 tabular-nums">
+                                          ฿{fmtPrice(lo)} - ฿{fmtPrice(hi)}
+                                        </div>
+                                        <div className="text-[10px] text-ash">/ {unit}</div>
+                                      </div>
+                                    ) : (
+                                      <div className="text-lg font-extrabold text-gold-400 tabular-nums leading-tight mt-0.5">
+                                        ฿{fmtPrice(lo)} <span className="text-[11px] font-normal text-ash">/ {unit}</span>
+                                      </div>
+                                    )
+                                  ) : (
+                                    <div className="text-xs font-semibold text-slate-400 mt-1.5">ทักสอบถามราคา</div>
+                                  )}
                                 </div>
-                              ) : (
-                                <div className="text-xs font-semibold text-slate-400 mt-1.5">ทักสอบถามราคา</div>
-                              )}
-                            </div>
-                          </div>
+                              </div>
+                            );
+                          })()}
 
                           {showVariants && (
                             <div className="flex flex-wrap gap-1 pt-0.5">
@@ -266,6 +284,11 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
                                 <span key={vi} className="inline-flex items-center gap-1 rounded-md border border-ink-600 bg-ink-900/70 px-2 py-0.5 text-[11px] text-slate-300">
                                   <span className="text-gold-400 font-medium">{v.variant || it.item_name}</span>
                                   <span className="text-slate-400 font-semibold">· {v.count} {unit}</span>
+                                  {Number(v.min_price) > 0 && (
+                                    <span className="text-gold-300 font-bold tabular-nums">
+                                      · ฿{fmtPrice(v.min_price)}{Number(v.max_price) > Number(v.min_price) ? '+' : ''}
+                                    </span>
+                                  )}
                                 </span>
                               ))}
                               {it.variants.length > 4 && (
@@ -436,11 +459,13 @@ export default function Storefront({ onBackToPortal, isLoggedIn = false }) {
 function ItemDetailModal({ item, settings, onClose, onZoom }) {
   const toast = useToast();
   const [selVar, setSelVar] = useState(0);
+  const [selOffer, setSelOffer] = useState(0);
   const [qty, setQty] = useState(1);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setSelVar(0);
+    setSelOffer(0);
     setQty(1);
     setCopied(false);
   }, [item]);
@@ -457,17 +482,24 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
   const variants = item.has_custom_option ? (item.variants || []) : [];
   const hasNamedVariants = variants.some((v) => v.variant);
   const pickedVar = variants[selVar] || null;
-  const maxQty = item.has_custom_option ? (pickedVar?.count || 0) : item.available_count;
+  const offers = item.has_custom_option ? (pickedVar?.offers || []) : (item.offers || []);
+  const pickedOffer = offers[selOffer] || offers[0] || null;
+  const maxQty = pickedOffer ? pickedOffer.count : (item.has_custom_option ? (pickedVar?.count || 0) : item.available_count);
   const orderCount = maxQty > 0 ? Math.max(1, Math.min(Number(qty) || 1, maxQty)) : 1;
 
   const basePrice = Number(item.base_price) || 0;
+  const unitPrice = pickedOffer
+    ? (Number(pickedOffer.price) > 0 ? Number(pickedOffer.price) : basePrice)
+    : (Number(pickedVar?.min_price) > 0 ? Number(pickedVar.min_price) : (Number(item.min_price) > 0 ? Number(item.min_price) : basePrice));
+
   const copyOrder = async () => {
     const lines = [
       `สนใจสั่งซื้อสินค้า (${fmtGame(item.server)})`,
       `• รายการ: ${item.item_name}`,
       ...(item.has_custom_option && pickedVar?.variant ? [`• รุ่น/ออปชั่น: ${pickedVar.variant}`] : []),
+      ...(pickedOffer?.shop_name ? [`• ร้านผู้ฝากขาย: ${pickedOffer.shop_name}`] : []),
       `• จำนวน: ${orderCount} ${unit}`,
-      ...(basePrice > 0 ? [`• ราคาเบื้องต้น: ~฿${fmtPrice(orderCount * basePrice)} (฿${fmtPrice(basePrice)} / ${unit})`] : [])
+      ...(unitPrice > 0 ? [`• ราคารวม: ฿${fmtPrice(orderCount * unitPrice)} (฿${fmtPrice(unitPrice)} / ${unit})`] : [])
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -481,7 +513,7 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
 
   return (
     <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in" onClick={onClose}>
-      <div className="card max-w-lg w-full overflow-hidden animate-pop-in shadow-2xl" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className="card max-w-lg w-full max-h-[90vh] overflow-y-auto animate-pop-in shadow-2xl" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="relative aspect-[16/9] bg-ink-950 border-b border-ink-700">
           <ItemVisual src={item.image_url} name={item.item_name} category={item.category} size="lg" className="h-full w-full" />
           <button type="button" onClick={onClose} aria-label="ปิด"
@@ -516,9 +548,11 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
           {item.description && <p className="text-sm text-slate-300 leading-relaxed">{item.description}</p>}
 
           <div className="flex items-center justify-between rounded-xl border border-bone/10 bg-ink-900/60 px-3.5 py-2.5 text-sm">
-            <span className="text-xs text-ash">ราคาเบื้องต้น</span>
-            {basePrice > 0 ? (
-              <span className="font-bold text-gold-400 tabular-nums">฿{fmtPrice(basePrice)} / {unit}</span>
+            <span className="text-xs text-ash">
+              {pickedOffer ? `ราคา (${pickedOffer.shop_name})` : 'ราคา'}
+            </span>
+            {unitPrice > 0 ? (
+              <span className="font-bold text-gold-400 tabular-nums">฿{fmtPrice(unitPrice)} / {unit}</span>
             ) : (
               <span className="text-xs text-slate-400">ทักสอบถามราคากับแอดมิน</span>
             )}
@@ -526,20 +560,52 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
 
           {item.has_custom_option && hasNamedVariants && (
             <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-400">รุ่น / ออปชั่นที่มีพร้อมส่ง</div>
+              <div className="text-xs font-medium text-slate-400">เลือกรุ่น / ออปชั่นที่มีพร้อมส่ง</div>
               <div className="flex flex-wrap gap-2">
                 {variants.map((v, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => { setSelVar(idx); setQty(1); }}
+                    onClick={() => { setSelVar(idx); setSelOffer(0); setQty(1); }}
                     className={`rounded-lg border px-3 py-1.5 text-xs transition active:scale-95 ${
                       selVar === idx
                         ? 'border-gold-400 bg-gold-500/15 text-gold-300 font-semibold'
                         : 'border-ink-600 bg-ink-900/50 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    {v.variant || item.item_name} <span className="ml-1 text-emerald-300 font-bold">({v.count} {unit})</span>
+                    <span>{v.variant || item.item_name}</span>
+                    <span className="ml-1 text-emerald-300 font-bold">({v.count} {unit})</span>
+                    {Number(v.min_price) > 0 && (
+                      <span className="ml-1.5 text-gold-300 font-bold tabular-nums">
+                        · ฿{fmtPrice(v.min_price)}{Number(v.max_price) > Number(v.min_price) ? `-${fmtPrice(v.max_price)}` : ''}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {offers.length > 1 && (
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-slate-400">เลือกพ่อค้า / ราคาที่ต้องการ ({offers.length} ร้าน)</div>
+              <div className="flex flex-wrap gap-2">
+                {offers.map((o, oi) => (
+                  <button
+                    key={`${o.supplier_id}-${o.price}-${oi}`}
+                    type="button"
+                    onClick={() => { setSelOffer(oi); setQty(1); }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs transition active:scale-95 ${
+                      (selOffer < offers.length ? selOffer : 0) === oi
+                        ? 'border-arcane-400 bg-arcane-600/20 text-arcane-300 font-semibold'
+                        : 'border-ink-600 bg-ink-900/50 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <span>{o.shop_name}</span>
+                    <span className="ml-1.5 text-gold-300 font-bold tabular-nums">
+                      {Number(o.price) > 0 ? `฿${fmtPrice(o.price)}/${unit}` : 'สอบถามราคา'}
+                    </span>
+                    <span className="ml-1 text-emerald-300">({o.count})</span>
                   </button>
                 ))}
               </div>
@@ -552,10 +618,10 @@ function ItemDetailModal({ item, settings, onClose, onZoom }) {
                 <span className="text-xs text-slate-400">จำนวนที่ต้องการ ({unit})</span>
                 <div className="w-full sm:w-56"><QtyInput value={qty} onChange={setQty} max={maxQty} /></div>
               </div>
-              {basePrice > 0 && (
+              {unitPrice > 0 && (
                 <div className="flex items-center justify-between text-xs border-t border-bone/10 pt-2">
-                  <span className="text-ash">ราคารวมเบื้องต้น ({orderCount} {unit})</span>
-                  <span className="text-base font-extrabold text-gold-400 tabular-nums">~฿{fmtPrice(orderCount * basePrice)}</span>
+                  <span className="text-ash">ราคารวม ({orderCount} {unit})</span>
+                  <span className="text-base font-extrabold text-gold-400 tabular-nums">฿{fmtPrice(orderCount * unitPrice)}</span>
                 </div>
               )}
               <Button variant="gold" className="w-full" onClick={copyOrder}>

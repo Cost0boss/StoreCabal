@@ -3,7 +3,7 @@ import { api } from '../../services/api.js';
 import { Button, Card, Empty, ErrorBox, Spinner, useAsync } from '../../components/ui.jsx';
 import { fmtDate } from '../../utils/format.js';
 
-const COLOR = { ADD: 'text-emerald-300', RESERVE: 'text-amber-300', SOLD: 'text-arcane-400', WITHDRAW: 'text-slate-400' };
+const COLOR = { ADD: 'text-emerald-300', RESERVE: 'text-amber-300', SOLD: 'text-arcane-400', WITHDRAW: 'text-slate-400', SET_PRICE: 'text-gold-400' };
 
 export default function Logs() {
   const { data, error, loading, reload } = useAsync(() => api.logsList(200), []);
