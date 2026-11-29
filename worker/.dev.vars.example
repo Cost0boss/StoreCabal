@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local testing (`npm run dev`).
+# In production, set these using `npx wrangler secret put <NAME>`.
+TOKEN_SECRET=dev-token-secret-change-me
+PW_SALT=dev-password-salt-change-me
+ADMIN_INIT_PASSWORD=admin1234

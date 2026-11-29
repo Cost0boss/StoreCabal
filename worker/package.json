@@ -1,0 +1,15 @@
+{
+  "name": "store-cabal-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute store-cabal-db --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute store-cabal-db --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^3.99.0"
+  }
+}
