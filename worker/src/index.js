@@ -375,8 +375,6 @@ const ROUTES = {
   variants:                 [variantsHandler, ['admin', 'supplier']],
   price_board_get:          [priceBoardGetHandler, ['admin', 'supplier']],
   price_board_save:         [priceBoardSaveHandler, ['admin', 'supplier']],
-  price_share_get:          [priceShareGetHandler, ['admin', 'supplier']],
-  price_share_set:          [priceShareSetHandler, ['admin', 'supplier']],
   price_public:             [pricePublicHandler, null],
 
   supplier_dashboard:      [supplierDashboardHandler, ['supplier']],
@@ -1463,7 +1461,8 @@ async function storefrontSettingsSaveHandler(p, _actor, env) {
   return readSettings(env.DB);
 }
 
-/* ---------- price board (ราคาตั้งตลาด): one JSON board per user ---------- */
+/* ---------- price board (ราคาตั้งตลาด): ONE shared JSON board, editable by every logged-in user ---------- */
+const PB_ID = 'SHARED'; // single row in price_boards (column is named user_id for historical reasons)
 const PB_MAX_SECTIONS = 30;
 const PB_MAX_ITEMS = 100;
 
@@ -1490,8 +1489,8 @@ function sanitizePriceBoard(p) {
   return { sections, opts };
 }
 
-async function priceBoardGetHandler(_p, actor, env) {
-  const row = await env.DB.prepare('SELECT data, updated_at FROM price_boards WHERE user_id = ?').bind(actor.user_id).first();
+async function priceBoardGetHandler(_p, _actor, env) {
+  const row = await env.DB.prepare('SELECT data, updated_at FROM price_boards WHERE user_id = ?').bind(PB_ID).first();
   if (!row) return { sections: [], opts: null, updated_at: '' };
   let parsed = {};
   try { parsed = JSON.parse(row.data); } catch { /* corrupt row → treat as empty */ }
@@ -1499,58 +1498,27 @@ async function priceBoardGetHandler(_p, actor, env) {
   return { sections: board.sections, opts: parsed?.opts ? board.opts : null, updated_at: row.updated_at };
 }
 
-async function priceBoardSaveHandler(p, actor, env) {
+async function priceBoardSaveHandler(p, _actor, env) {
   const board = sanitizePriceBoard(p);
   const ts = nowIso();
   await env.DB.prepare(
     'INSERT INTO price_boards (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
   )
-    .bind(actor.user_id, JSON.stringify(board), ts)
+    .bind(PB_ID, JSON.stringify(board), ts)
     .run();
   return { ...board, updated_at: ts };
 }
 
-async function priceShareGetHandler(_p, actor, env) {
-  const row = await env.DB.prepare('SELECT share_code FROM price_shares WHERE user_id = ?').bind(actor.user_id).first();
-  return { code: row?.share_code || '' };
-}
-
-async function priceShareSetHandler(p, actor, env) {
-  if (!p.enabled) {
-    await env.DB.prepare('DELETE FROM price_shares WHERE user_id = ?').bind(actor.user_id).run();
-    return { code: '' };
-  }
-  const existing = await env.DB.prepare('SELECT share_code FROM price_shares WHERE user_id = ?').bind(actor.user_id).first();
-  if (existing && !p.regenerate) return { code: existing.share_code };
-  const code = crypto.randomUUID().replace(/-/g, ''); // 32 hex chars, unguessable
-  await env.DB.prepare(
-    'INSERT INTO price_shares (user_id, share_code, created_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET share_code = excluded.share_code, created_at = excluded.created_at'
-  )
-    .bind(actor.user_id, code, nowIso())
-    .run();
-  return { code };
-}
-
-/** Public, no login. Returns only the board content (never user_id / username / shop_name). */
-async function pricePublicHandler(p, _actor, env) {
-  const code = str(p.code);
-  const notFound = new ApiError('ไม่พบหน้าราคานี้ หรือเจ้าของปิดการแสดงแล้ว', 'NOT_FOUND');
-  if (!/^[a-f0-9]{32}$/.test(code)) throw notFound;
-  const row = await env.DB.prepare(
-    `SELECT b.data AS data, b.updated_at AS updated_at
-       FROM price_shares s
-       JOIN users u ON u.user_id = s.user_id AND u.status = 'active'
-       LEFT JOIN price_boards b ON b.user_id = s.user_id
-      WHERE s.share_code = ?`
-  ).bind(code).first();
-  if (!row) throw notFound;
+/** Public, no login (#/price). Returns only the board content — it never stores or returns who edited it. */
+async function pricePublicHandler(_p, _actor, env) {
+  const row = await env.DB.prepare('SELECT data, updated_at FROM price_boards WHERE user_id = ?').bind(PB_ID).first();
   let parsed = {};
-  try { parsed = JSON.parse(row.data || '{}'); } catch { /* corrupt row → empty */ }
+  try { parsed = JSON.parse(row?.data || '{}'); } catch { /* corrupt row → empty */ }
   const board = sanitizePriceBoard(parsed);
   const sections = board.sections
     .map((s) => ({ ...s, items: s.items.filter((it) => it.name && it.price) }))
     .filter((s) => s.items.length);
-  return { sections, opts: board.opts, updated_at: row.updated_at || '' };
+  return { sections, opts: board.opts, updated_at: row?.updated_at || '' };
 }
 
 /* ---------- admin: users & logs ---------- */

@@ -4,10 +4,10 @@ import { api } from '../services/api.js';
 import { Button, Card, Empty, ErrorBox, Spinner, useAsync, useToast } from '../components/ui.jsx';
 import { DEFAULT_OPTS, buildPriceText, buildSectionText, copyText, fmtMoney } from '../utils/priceText.js';
 
-/** Public price list (#/price/<code>) — no login, shows prices only (never the owner's name/username). */
-export default function PricePublic({ code, onBack }) {
+/** Public price list (#/price) — no login, shows the shared board's prices only (no names / accounts). */
+export default function PricePublic({ onBack }) {
   const toast = useToast();
-  const { data, error, loading, reload } = useAsync(() => api.pricePublic(code), [code]);
+  const { data, error, loading, reload } = useAsync(() => api.pricePublic(), []);
   const [copied, setCopied] = useState('');
 
   const doCopy = async (key, text) => {

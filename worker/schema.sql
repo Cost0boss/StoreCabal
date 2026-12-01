@@ -75,18 +75,12 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   reset_at INTEGER NOT NULL DEFAULT 0
 );
 
--- Per-user "ราคาตั้งตลาด" board (categories -> items -> prices), stored as one JSON blob per user.
+-- Shared "ราคาตั้งตลาด" board (categories -> items -> prices) as ONE JSON blob.
+-- Every logged-in user edits the same row (user_id = 'SHARED'); the public page #/price reads it.
 CREATE TABLE IF NOT EXISTS price_boards (
   user_id TEXT PRIMARY KEY,
   data TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL
-);
-
--- Opt-in public link for a user's price board (#/price/<share_code>). Owner identity is never exposed.
-CREATE TABLE IF NOT EXISTS price_shares (
-  user_id TEXT PRIMARY KEY,
-  share_code TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
 );
 
 -- Default Storefront Settings

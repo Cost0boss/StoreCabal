@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, Copy, ExternalLink, Link2, Loader2, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, Copy, ExternalLink, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../services/api.js';
 import { Button, Card, Confirm, Empty, ErrorBox, Field, Spinner, useAsync, useToast } from '../components/ui.jsx';
 import { BULLETS, DEFAULT_OPTS, buildPriceText, buildSectionText, copyText, newId, sampleSections } from '../utils/priceText.js';
@@ -57,9 +57,10 @@ function SaveChip({ status, onRetry }) {
   return null;
 }
 
-function Editor({ initial, shareCode }) {
+function Editor({ initial }) {
   const toast = useToast();
   const [board, setBoard] = useState(() => normalizeBoard(initial));
+  const lastSeen = useRef(initial?.updated_at || ''); // server version we last loaded/saved
   const [status, setStatus] = useState('idle'); // idle | saving | saved | error
   const [copied, setCopied] = useState(''); // 'all' | section id (checkmark for 2s)
   const [confirmDel, setConfirmDel] = useState(null); // section being deleted
@@ -78,7 +79,7 @@ function Editor({ initial, shareCode }) {
     dirty.current = false;
     setStatus('saving');
     const run = api.priceBoardSave(boardRef.current).then(
-      () => true,
+      (r) => { lastSeen.current = r?.updated_at || lastSeen.current; return true; },
       (e) => { dirty.current = true; toast(e.message || 'บันทึกไม่สำเร็จ', 'err'); return false; }
     );
     saving.current = run;
@@ -101,6 +102,25 @@ function Editor({ initial, shareCode }) {
     setBoard(next);
     touch();
   }, [touch]);
+
+  // The board is shared by every account: pick up other people's changes while we have nothing unsaved.
+  useEffect(() => {
+    const id = setInterval(async () => {
+      if (document.visibilityState !== 'visible' || dirty.current || saving.current) return;
+      try {
+        const fresh = await api.priceBoardGet();
+        if (dirty.current || saving.current) return; // user started editing while we were fetching
+        if (!fresh.updated_at || fresh.updated_at === lastSeen.current) return;
+        lastSeen.current = fresh.updated_at;
+        const next = normalizeBoard(fresh);
+        boardRef.current = next;
+        setBoard(next);
+        setStatus('idle');
+        toast('มีคนอื่นแก้ราคา อัปเดตให้แล้ว');
+      } catch { /* transient network error: try again next tick */ }
+    }, 15000);
+    return () => clearInterval(id);
+  }, [toast]);
 
   // Save when the user leaves the tab or switches app (e.g. to LINE to paste).
   useEffect(() => {
@@ -171,7 +191,7 @@ function Editor({ initial, shareCode }) {
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
           <h1 className="text-lg font-bold text-slate-100">ราคาตั้งตลาด</h1>
-          <p className="text-xs text-slate-500">ตั้งหมวดและราคา แล้วกดคัดลอกไปวางในไลน์กลุ่ม · บันทึกอัตโนมัติ</p>
+          <p className="text-xs text-slate-500">ราคาชุดเดียวที่ทุกบัญชีแก้ร่วมกัน เปลี่ยนแล้วเห็นตรงกันหมด · บันทึกอัตโนมัติ</p>
         </div>
         <div className="flex items-center gap-3">
           <SaveChip status={status} onRetry={flush} />
@@ -279,7 +299,7 @@ function Editor({ initial, shareCode }) {
             </div>
           </details>
 
-          <ShareCard initialCode={shareCode} />
+          <LinkCard />
         </div>
 
         {/* ---------- preview ---------- */}
@@ -306,23 +326,12 @@ function Editor({ initial, shareCode }) {
   );
 }
 
-/** Opt-in public link (#/price/<code>). Anyone with the link sees prices only — never the owner's name or account. */
-function ShareCard({ initialCode }) {
+/** Fixed public link (#/price). Anyone can open it without logging in; it shows prices only. */
+function LinkCard() {
   const toast = useToast();
-  const [code, setCode] = useState(initialCode || '');
-  const [busy, setBusy] = useState(false);
-  const [confirmRegen, setConfirmRegen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const url = code ? `${window.location.origin}${window.location.pathname}#/price/${code}` : '';
+  const url = `${window.location.origin}${window.location.pathname}#/price`;
 
-  const change = async (enabled, regenerate = false) => {
-    setBusy(true);
-    try {
-      const r = await api.priceShareSet(enabled, regenerate);
-      setCode(r.code);
-      toast(enabled ? (regenerate ? 'สร้างลิงก์ใหม่แล้ว ลิงก์เก่าใช้ไม่ได้อีก' : 'เปิดลิงก์แสดงราคาแล้ว') : 'ปิดลิงก์แล้ว');
-    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
-  };
   const copyLink = async () => {
     const ok = await copyText(url);
     if (!ok) { toast('คัดลอกไม่สำเร็จ ลองกดค้างที่ลิงก์แล้วเลือกคัดลอกเอง', 'err'); return; }
@@ -334,44 +343,26 @@ function ShareCard({ initialCode }) {
   return (
     <Card title="ลิงก์หน้าแสดงราคา">
       <p className="text-xs text-slate-500 mb-3">
-        เปิดลิงก์เพื่อให้คนอื่นดูราคาล่าสุดได้โดยไม่ต้องล็อกอิน เห็นเฉพาะหมวดและราคา ไม่เห็นชื่อร้านหรือบัญชีของคุณ
+        ใครเปิดลิงก์นี้ก็ดูราคาล่าสุดได้โดยไม่ต้องล็อกอิน เห็นเฉพาะหมวดและราคา ไม่เห็นชื่อร้านหรือบัญชีใคร
       </p>
-      {code ? (
-        <div className="space-y-3">
-          <input readOnly value={url} onFocus={(e) => e.target.select()} className="!text-base sm:!text-sm" aria-label="ลิงก์หน้าแสดงราคา" />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="gold" onClick={copyLink} className="!py-1.5">{copiedLink ? <><Check size={16} />คัดลอกแล้ว</> : <><Copy size={16} />คัดลอกลิงก์</>}</Button>
-            <a href={url} target="_blank" rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium bg-ink-800 hover:bg-ink-700 text-slate-200 border border-bone/15 hover:border-bone/30 transition-all duration-200 active:scale-[.97]">
-              <ExternalLink size={16} />เปิดดู
-            </a>
-            <span className="flex-1" />
-            <Button variant="ghost" loading={busy} onClick={() => setConfirmRegen(true)} className="!py-1.5"><RefreshCw size={16} />สร้างลิงก์ใหม่</Button>
-            <Button variant="danger" loading={busy} onClick={() => change(false)} className="!py-1.5">ปิดลิงก์</Button>
-          </div>
-          <p className="text-[11px] text-slate-500">หน้านี้แสดงข้อมูลที่บันทึกแล้วล่าสุด ไอเทมที่ไม่มีชื่อหรือไม่มีราคาจะไม่แสดง</p>
+      <div className="space-y-3">
+        <input readOnly value={url} onFocus={(e) => e.target.select()} className="!text-base sm:!text-sm" aria-label="ลิงก์หน้าแสดงราคา" />
+        <div className="flex flex-wrap gap-2">
+          <Button variant="gold" onClick={copyLink} className="!py-1.5">{copiedLink ? <><Check size={16} />คัดลอกแล้ว</> : <><Copy size={16} />คัดลอกลิงก์</>}</Button>
+          <a href={url} target="_blank" rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium bg-ink-800 hover:bg-ink-700 text-slate-200 border border-bone/15 hover:border-bone/30 transition-all duration-200 active:scale-[.97]">
+            <ExternalLink size={16} />เปิดดู
+          </a>
         </div>
-      ) : (
-        <Button variant="secondary" loading={busy} onClick={() => change(true)} className="w-full sm:w-auto"><Link2 size={16} />เปิดลิงก์แสดงราคา</Button>
-      )}
-      <Confirm
-        open={confirmRegen}
-        title="สร้างลิงก์ใหม่?"
-        body="ลิงก์เดิมที่เคยส่งไปแล้วจะใช้ไม่ได้อีก"
-        confirmLabel="สร้างลิงก์ใหม่"
-        onCancel={() => setConfirmRegen(false)}
-        onConfirm={() => { setConfirmRegen(false); change(true, true); }}
-      />
+        <p className="text-[11px] text-slate-500">ไอเทมที่ไม่มีชื่อหรือไม่มีราคาจะไม่แสดง</p>
+      </div>
     </Card>
   );
 }
 
 export default function PriceBoard() {
-  const { data, error, loading, reload } = useAsync(async () => {
-    const [board, share] = await Promise.all([api.priceBoardGet(), api.priceShareGet()]);
-    return { board, shareCode: share.code };
-  }, []);
+  const { data, error, loading, reload } = useAsync(() => api.priceBoardGet(), []);
   if (loading) return <Spinner variant="pricelist" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
-  return <Editor initial={data.board} shareCode={data.shareCode} />;
+  return <Editor initial={data} />;
 }

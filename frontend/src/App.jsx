@@ -47,10 +47,9 @@ function isLoginRoute() {
   return hash === 'login' || hash === 'admin' || q.has('login') || q.has('admin');
 }
 
-// Public price list: #/price/<32-hex share code> (no login needed)
-function getPriceCode() {
-  const m = window.location.hash.match(/^#\/?price\/([a-f0-9]{32})\/?$/i);
-  return m ? m[1].toLowerCase() : '';
+// Public price list: #/price (no login needed). A trailing /<code> from older links is ignored.
+function isPriceRoute() {
+  return /^#\/?price(\/[a-f0-9]{32})?\/?$/i.test(window.location.hash);
 }
 
 function clearLoginRoute() {
@@ -68,10 +67,10 @@ export default function App() {
   const [params, setParams] = useState(null); // e.g. { focus: 'I-4|ex 2 +12' } when jumping to a page with something pre-selected
   const [showLogin, setShowLogin] = useState(isLoginRoute);
   const [previewStore, setPreviewStore] = useState(false);
-  const [priceCode, setPriceCode] = useState(getPriceCode);
+  const [showPrice, setShowPrice] = useState(isPriceRoute);
 
   useEffect(() => {
-    const syncRoute = () => { setShowLogin(isLoginRoute()); setPriceCode(getPriceCode()); };
+    const syncRoute = () => { setShowLogin(isLoginRoute()); setShowPrice(isPriceRoute()); };
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
     return () => {
@@ -96,9 +95,9 @@ export default function App() {
 
   const goTo = useCallback((key, p = null) => { setTab(key); setParams(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
 
-  if (priceCode) {
-    const leave = () => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setPriceCode(''); };
-    return <PricePublic code={priceCode} onBack={user ? leave : null} />;
+  if (showPrice) {
+    const leave = () => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setShowPrice(false); };
+    return <PricePublic onBack={user ? leave : null} />;
   }
   if (booting) return <Splash />;
   if (!user) {

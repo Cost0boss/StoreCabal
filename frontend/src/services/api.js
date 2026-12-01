@@ -74,12 +74,10 @@ export const api = {
   masterItems: (force = false) => cached('items', () => call('master_items'), 10000, force),
   variants: () => cached('variants', () => call('variants'), 10000),
 
-  // ราคาตั้งตลาด (per-user, not cached)
+  // ราคาตั้งตลาด (one shared board for everyone, not cached)
   priceBoardGet: () => call('price_board_get'),
   priceBoardSave: (board) => call('price_board_save', board),
-  priceShareGet: () => call('price_share_get'),
-  priceShareSet: (enabled, regenerate = false) => call('price_share_set', { enabled, regenerate }),
-  pricePublic: (code) => call('price_public', { code }),
+  pricePublic: () => call('price_public'),
 
   // supplier
   supplierDashboard: () => call('supplier_dashboard'),
