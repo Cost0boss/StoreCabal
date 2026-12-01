@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LayoutDashboard, PackagePlus, ListPlus, ListOrdered, Boxes, Swords, ClipboardList, Database, Users, ScrollText, UserCircle, Store } from 'lucide-react';
+import { LayoutDashboard, PackagePlus, ListPlus, ListOrdered, Boxes, Swords, ClipboardList, Database, Users, ScrollText, UserCircle, Store, Tags } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
 import Layout from './components/Layout.jsx';
 import Splash from './components/Splash.jsx';
@@ -17,6 +17,7 @@ import StorefrontAdmin from './pages/admin/StorefrontAdmin.jsx';
 import UsersAdmin from './pages/admin/UsersAdmin.jsx';
 import Logs from './pages/admin/Logs.jsx';
 import Account from './pages/Account.jsx';
+import PriceBoard from './pages/PriceBoard.jsx';
 
 // Supplier flow:  1 ลงสต็อก (เข้าคลัง)  →  2 ลงคิวขาย (เลือกจากคลัง)  →  3 คิวของฉัน (ติดตาม)
 const SUPPLIER_TABS = [
@@ -24,6 +25,7 @@ const SUPPLIER_TABS = [
   { key: 'add', label: 'ลงสต็อก', icon: PackagePlus, view: AddStock, step: 1 },
   { key: 'enqueue', label: 'ลงคิวขาย', icon: ListPlus, view: Enqueue, step: 2 },
   { key: 'mine', label: 'คิวของฉัน', icon: ListOrdered, view: MyStock, step: 3 },
+  { key: 'price', label: 'ราคาตลาด', icon: Tags, view: PriceBoard },
   { key: 'me', label: 'บัญชี', icon: UserCircle, view: Account }
 ];
 const ADMIN_TABS = [
@@ -34,6 +36,7 @@ const ADMIN_TABS = [
   { key: 'storefront', label: 'เครดิต/หน้าร้าน', icon: Store, view: StorefrontAdmin },
   { key: 'users', label: 'ผู้ใช้', icon: Users, view: UsersAdmin },
   { key: 'logs', label: 'Log', icon: ScrollText, view: Logs },
+  { key: 'price', label: 'ราคาตลาด', icon: Tags, view: PriceBoard },
   { key: 'me', label: 'บัญชี', icon: UserCircle, view: Account }
 ];
 

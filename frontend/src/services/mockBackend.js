@@ -169,6 +169,37 @@ const H = {
     return Object.fromEntries(Object.entries(out).map(([id, l]) => [id, Object.values(l).map(({ _lots, ...v }) => ({ ...v, lots: _lots.size }))]));
   },
   master_items: (db, p, a) => db.items.filter((i) => a.role === 'admin' || i.is_active),
+  // ราคาตั้งตลาด — mirrors worker price_board_get/save (one board per user, sanitized the same way)
+  price_board_get(db, p, a) {
+    const row = (db.price_boards || {})[a.user_id];
+    if (!row) return { sections: [], opts: null, updated_at: '' };
+    return { sections: row.sections, opts: row.opts || null, updated_at: row.updated_at };
+  },
+  price_board_save(db, p, a) {
+    const sections = (Array.isArray(p.sections) ? p.sections : []).slice(0, 30).map((s) => ({
+      id: String(s?.id ?? '').trim().slice(0, 40),
+      title: String(s?.title ?? '').trim().slice(0, 80),
+      items: (Array.isArray(s?.items) ? s.items : []).slice(0, 100).map((it) => {
+        const n = Number(it?.price);
+        return {
+          id: String(it?.id ?? '').trim().slice(0, 40),
+          name: String(it?.name ?? '').trim().slice(0, 80),
+          price: Number.isFinite(n) && n > 0 ? Math.min(Math.round(n * 100) / 100, 1e12) : null
+        };
+      })
+    }));
+    const o = p.opts || {};
+    const opts = {
+      comma: o.comma === undefined ? true : !!o.comma,
+      bullet: String(o.bullet ?? '').trim().slice(0, 4),
+      header: String(o.header ?? '').trim().slice(0, 300),
+      footer: String(o.footer ?? '').trim().slice(0, 300)
+    };
+    db.price_boards ||= {};
+    const updated_at = now();
+    db.price_boards[a.user_id] = { sections, opts, updated_at };
+    return { sections, opts, updated_at };
+  },
 
   supplier_dashboard(db, p, a) {
     const counts = { STOCKED: 0, AVAILABLE: 0, RESERVED: 0, SOLD: 0, WITHDRAWN: 0 };
@@ -667,6 +698,7 @@ const H = {
 
 const ROLES = {
   me: ['admin', 'supplier'], change_password: ['admin', 'supplier'], master_items: ['admin', 'supplier'], variants: ['admin', 'supplier'],
+  price_board_get: ['admin', 'supplier'], price_board_save: ['admin', 'supplier'],
   supplier_dashboard: ['supplier'], add_stock: ['supplier'], my_stock: ['supplier'], withdraw: ['supplier'], enqueue: ['supplier'], unqueue: ['supplier'],
   update_stock_price: ['admin', 'supplier']
 };

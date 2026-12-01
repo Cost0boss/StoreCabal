@@ -74,6 +74,10 @@ export const api = {
   masterItems: (force = false) => cached('items', () => call('master_items'), 10000, force),
   variants: () => cached('variants', () => call('variants'), 10000),
 
+  // ราคาตั้งตลาด (per-user, not cached)
+  priceBoardGet: () => call('price_board_get'),
+  priceBoardSave: (board) => call('price_board_save', board),
+
   // supplier
   supplierDashboard: () => call('supplier_dashboard'),
   addStock: (data) => call('add_stock', data).then(bust('variants', 'public_catalog')),

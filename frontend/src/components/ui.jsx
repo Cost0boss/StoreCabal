@@ -241,6 +241,20 @@ function renderSkeletonVariant(variant) {
           </div>
         </>
       );
+    case 'pricelist':
+      return (
+        <>
+          <div className="flex items-center justify-between gap-3"><div className="skeleton h-6 w-40" /><div className="skeleton h-9 w-28" /></div>
+          {[0, 1].map((i) => (
+            <div key={i} className="card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3"><div className="skeleton h-9 flex-1 max-w-xs" /><div className="skeleton h-8 w-24" /></div>
+              {[0, 1, 2].map((r) => (
+                <div key={r} className="flex items-center gap-2"><div className="skeleton h-10 flex-1" /><div className="skeleton h-10 w-28 shrink-0" /><div className="skeleton h-10 w-10 shrink-0" /></div>
+              ))}
+            </div>
+          ))}
+        </>
+      );
     case 'table':
       return (
         <div className="card p-4 space-y-4">

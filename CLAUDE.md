@@ -37,7 +37,8 @@ StoreCabal/
         ├── utils/
         │   ├── format.js          # GAME_NAME, RANK_OPTIONS/STYLE, sortCategories, STATUS_LABEL/STYLE, fmt*
         │   ├── image.js           # compressImage() (keeps <=256px icons lossless, compresses large shots)
-        │   └── variant.js         # EX 1-8, +1..+20, 1-3 รู builders & norm()
+        │   ├── variant.js         # EX 1-8, +1..+20, 1-3 รู builders & norm()
+        │   └── priceText.js       # ราคาตั้งตลาด: buildPriceText() LINE message builder + copyText() with execCommand fallback
         ├── components/
         │   ├── ui.jsx             # Card, Button, Badge, Stat, Confirm, ErrorBox, Toast, QtyInput, Spinner skeletons
         │   ├── Layout.jsx         # App shell, navigation bar, mobile bottom nav
@@ -50,6 +51,7 @@ StoreCabal/
             ├── Storefront.jsx     # Public catalog, variant/price selector, credit gallery, order copy modal
             ├── Login.jsx          # Portal login (#/login, #/admin, ?login, ?admin)
             ├── Account.jsx        # User profile & password change
+            ├── PriceBoard.jsx     # "ราคาตลาด" tab (admin + supplier): per-user categories/items/prices + copy text for LINE
             ├── admin/             # Overview, Fulfillment (FIFO/lots), Orders, MasterItems, StorefrontAdmin, UsersAdmin, Logs
             └── supplier/          # Dashboard, AddStock, Enqueue, MyStock
 ```
@@ -98,6 +100,8 @@ npm --prefix worker run db:init:remote
   2. `frontend/src/services/mockBackend.js` (mock mode & local dev)
   3. `backend/Code.gs` (if Google Sheets compatibility is maintained)
 - `api.js` caches `public_catalog` (5s), `master_items` (10s), and `variants` (10s) in memory; mutating calls must chain `.then(bust(...))` so UI refreshes cleanly.
+
+- **Price board (`price_board_get` / `price_board_save`, table `price_boards`):** one JSON board per user, scoped by `actor.user_id` server-side. Implemented in the Worker (D1) and `mockBackend.js` only — **intentionally not in `backend/Code.gs`**. After deploying, run `npm --prefix worker run db:init:remote` to create the table (idempotent). Keep the sanitize limits (30 categories, 100 items each, 80-char names) identical in Worker and mock.
 
 ### 2. Inventory Lifecycle, Lots & FIFO Queue
 - **Stock statuses:** `STOCKED` (warehouse, not queued) → `AVAILABLE` (live in sales queue) → `RESERVED` (held for order) → `SOLD` (completed) or `WITHDRAWN` (removed by supplier).

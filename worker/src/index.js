@@ -373,8 +373,10 @@ const ROUTES = {
   change_password:          [changePasswordHandler, ['admin', 'supplier']],
   master_items:             [masterItemsHandler, ['admin', 'supplier']],
   variants:                 [variantsHandler, ['admin', 'supplier']],
+  price_board_get:          [priceBoardGetHandler, ['admin', 'supplier']],
+  price_board_save:         [priceBoardSaveHandler, ['admin', 'supplier']],
 
-  supplier_dashboard:       [supplierDashboardHandler, ['supplier']],
+  supplier_dashboard:      [supplierDashboardHandler, ['supplier']],
   add_stock:                [addStockHandler, ['supplier']],
   my_stock:                 [myStockHandler, ['supplier']],
   withdraw:                 [withdrawHandler, ['supplier']],
@@ -1456,6 +1458,53 @@ async function storefrontSettingsSaveHandler(p, _actor, env) {
   }
   if (stmts.length) await env.DB.batch(stmts);
   return readSettings(env.DB);
+}
+
+/* ---------- price board (ราคาตั้งตลาด): one JSON board per user ---------- */
+const PB_MAX_SECTIONS = 30;
+const PB_MAX_ITEMS = 100;
+
+function sanitizePriceBoard(p) {
+  const sections = (Array.isArray(p?.sections) ? p.sections : []).slice(0, PB_MAX_SECTIONS).map((s) => ({
+    id: str(s?.id).slice(0, 40),
+    title: str(s?.title).slice(0, 80),
+    items: (Array.isArray(s?.items) ? s.items : []).slice(0, PB_MAX_ITEMS).map((it) => {
+      const n = Number(it?.price);
+      return {
+        id: str(it?.id).slice(0, 40),
+        name: str(it?.name).slice(0, 80),
+        price: Number.isFinite(n) && n > 0 ? Math.min(Math.round(n * 100) / 100, 1e12) : null
+      };
+    })
+  }));
+  const o = p?.opts || {};
+  const opts = {
+    comma: o.comma === undefined ? true : Boolean(o.comma),
+    bullet: str(o.bullet).slice(0, 4),
+    header: str(o.header).slice(0, 300),
+    footer: str(o.footer).slice(0, 300)
+  };
+  return { sections, opts };
+}
+
+async function priceBoardGetHandler(_p, actor, env) {
+  const row = await env.DB.prepare('SELECT data, updated_at FROM price_boards WHERE user_id = ?').bind(actor.user_id).first();
+  if (!row) return { sections: [], opts: null, updated_at: '' };
+  let parsed = {};
+  try { parsed = JSON.parse(row.data); } catch { /* corrupt row → treat as empty */ }
+  const board = sanitizePriceBoard(parsed);
+  return { sections: board.sections, opts: parsed?.opts ? board.opts : null, updated_at: row.updated_at };
+}
+
+async function priceBoardSaveHandler(p, actor, env) {
+  const board = sanitizePriceBoard(p);
+  const ts = nowIso();
+  await env.DB.prepare(
+    'INSERT INTO price_boards (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
+  )
+    .bind(actor.user_id, JSON.stringify(board), ts)
+    .run();
+  return { ...board, updated_at: ts };
 }
 
 /* ---------- admin: users & logs ---------- */

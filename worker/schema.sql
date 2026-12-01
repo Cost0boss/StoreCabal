@@ -75,6 +75,13 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   reset_at INTEGER NOT NULL DEFAULT 0
 );
 
+-- Per-user "ราคาตั้งตลาด" board (categories -> items -> prices), stored as one JSON blob per user.
+CREATE TABLE IF NOT EXISTS price_boards (
+  user_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);
+
 -- Default Storefront Settings
 INSERT OR IGNORE INTO storefront_settings (key, value) VALUES
   ('shop_title', 'CABAL Revolution Shop'),
