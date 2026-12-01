@@ -18,6 +18,7 @@ import UsersAdmin from './pages/admin/UsersAdmin.jsx';
 import Logs from './pages/admin/Logs.jsx';
 import Account from './pages/Account.jsx';
 import PriceBoard from './pages/PriceBoard.jsx';
+import PricePublic from './pages/PricePublic.jsx';
 
 // Supplier flow:  1 ลงสต็อก (เข้าคลัง)  →  2 ลงคิวขาย (เลือกจากคลัง)  →  3 คิวของฉัน (ติดตาม)
 const SUPPLIER_TABS = [
@@ -46,6 +47,12 @@ function isLoginRoute() {
   return hash === 'login' || hash === 'admin' || q.has('login') || q.has('admin');
 }
 
+// Public price list: #/price/<32-hex share code> (no login needed)
+function getPriceCode() {
+  const m = window.location.hash.match(/^#\/?price\/([a-f0-9]{32})\/?$/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
 function clearLoginRoute() {
   if (!isLoginRoute()) return;
   const url = new URL(window.location.href);
@@ -61,9 +68,10 @@ export default function App() {
   const [params, setParams] = useState(null); // e.g. { focus: 'I-4|ex 2 +12' } when jumping to a page with something pre-selected
   const [showLogin, setShowLogin] = useState(isLoginRoute);
   const [previewStore, setPreviewStore] = useState(false);
+  const [priceCode, setPriceCode] = useState(getPriceCode);
 
   useEffect(() => {
-    const syncRoute = () => setShowLogin(isLoginRoute());
+    const syncRoute = () => { setShowLogin(isLoginRoute()); setPriceCode(getPriceCode()); };
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
     return () => {
@@ -88,6 +96,10 @@ export default function App() {
 
   const goTo = useCallback((key, p = null) => { setTab(key); setParams(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }, []);
 
+  if (priceCode) {
+    const leave = () => { window.history.replaceState(null, '', window.location.pathname + window.location.search); setPriceCode(''); };
+    return <PricePublic code={priceCode} onBack={user ? leave : null} />;
+  }
   if (booting) return <Splash />;
   if (!user) {
     return showLogin

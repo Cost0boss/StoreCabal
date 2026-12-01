@@ -51,7 +51,8 @@ StoreCabal/
             ├── Storefront.jsx     # Public catalog, variant/price selector, credit gallery, order copy modal
             ├── Login.jsx          # Portal login (#/login, #/admin, ?login, ?admin)
             ├── Account.jsx        # User profile & password change
-            ├── PriceBoard.jsx     # "ราคาตลาด" tab (admin + supplier): per-user categories/items/prices + copy text for LINE
+            ├── PriceBoard.jsx     # "ราคาตลาด" tab (admin + supplier): per-user categories/items/prices + copy text for LINE + share link
+            ├── PricePublic.jsx    # Public read-only price list at #/price/<code> (no login, no owner identity)
             ├── admin/             # Overview, Fulfillment (FIFO/lots), Orders, MasterItems, StorefrontAdmin, UsersAdmin, Logs
             └── supplier/          # Dashboard, AddStock, Enqueue, MyStock
 ```
@@ -102,6 +103,7 @@ npm --prefix worker run db:init:remote
 - `api.js` caches `public_catalog` (5s), `master_items` (10s), and `variants` (10s) in memory; mutating calls must chain `.then(bust(...))` so UI refreshes cleanly.
 
 - **Price board (`price_board_get` / `price_board_save`, table `price_boards`):** one JSON board per user, scoped by `actor.user_id` server-side. Implemented in the Worker (D1) and `mockBackend.js` only — **intentionally not in `backend/Code.gs`**. After deploying, run `npm --prefix worker run db:init:remote` to create the table (idempotent). Keep the sanitize limits (30 categories, 100 items each, 80-char names) identical in Worker and mock.
+- **Public price page (`#/price/<32-hex code>`, `PricePublic.jsx`):** opt-in per user via `price_share_get` / `price_share_set` (table `price_shares`); the public route `price_public` needs no login and returns **only** sections/opts/updated_at — never `user_id`, `username` or `shop_name` (same privacy rule as the storefront). Suspended users' links stop working. `App.jsx` resolves this hash before the auth/login branches.
 
 ### 2. Inventory Lifecycle, Lots & FIFO Queue
 - **Stock statuses:** `STOCKED` (warehouse, not queued) → `AVAILABLE` (live in sales queue) → `RESERVED` (held for order) → `SOLD` (completed) or `WITHDRAWN` (removed by supplier).

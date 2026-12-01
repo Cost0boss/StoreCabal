@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS price_boards (
   updated_at TEXT NOT NULL
 );
 
+-- Opt-in public link for a user's price board (#/price/<share_code>). Owner identity is never exposed.
+CREATE TABLE IF NOT EXISTS price_shares (
+  user_id TEXT PRIMARY KEY,
+  share_code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+
 -- Default Storefront Settings
 INSERT OR IGNORE INTO storefront_settings (key, value) VALUES
   ('shop_title', 'CABAL Revolution Shop'),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, Copy, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronDown, Copy, ExternalLink, Link2, Loader2, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../services/api.js';
 import { Button, Card, Confirm, Empty, ErrorBox, Field, Spinner, useAsync, useToast } from '../components/ui.jsx';
 import { BULLETS, DEFAULT_OPTS, buildPriceText, buildSectionText, copyText, newId, sampleSections } from '../utils/priceText.js';
@@ -57,7 +57,7 @@ function SaveChip({ status, onRetry }) {
   return null;
 }
 
-function Editor({ initial }) {
+function Editor({ initial, shareCode }) {
   const toast = useToast();
   const [board, setBoard] = useState(() => normalizeBoard(initial));
   const [status, setStatus] = useState('idle'); // idle | saving | saved | error
@@ -278,6 +278,8 @@ function Editor({ initial }) {
               </Field>
             </div>
           </details>
+
+          <ShareCard initialCode={shareCode} />
         </div>
 
         {/* ---------- preview ---------- */}
@@ -304,9 +306,72 @@ function Editor({ initial }) {
   );
 }
 
+/** Opt-in public link (#/price/<code>). Anyone with the link sees prices only — never the owner's name or account. */
+function ShareCard({ initialCode }) {
+  const toast = useToast();
+  const [code, setCode] = useState(initialCode || '');
+  const [busy, setBusy] = useState(false);
+  const [confirmRegen, setConfirmRegen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const url = code ? `${window.location.origin}${window.location.pathname}#/price/${code}` : '';
+
+  const change = async (enabled, regenerate = false) => {
+    setBusy(true);
+    try {
+      const r = await api.priceShareSet(enabled, regenerate);
+      setCode(r.code);
+      toast(enabled ? (regenerate ? 'สร้างลิงก์ใหม่แล้ว ลิงก์เก่าใช้ไม่ได้อีก' : 'เปิดลิงก์แสดงราคาแล้ว') : 'ปิดลิงก์แล้ว');
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  const copyLink = async () => {
+    const ok = await copyText(url);
+    if (!ok) { toast('คัดลอกไม่สำเร็จ ลองกดค้างที่ลิงก์แล้วเลือกคัดลอกเอง', 'err'); return; }
+    toast('คัดลอกลิงก์แล้ว');
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  return (
+    <Card title="ลิงก์หน้าแสดงราคา">
+      <p className="text-xs text-slate-500 mb-3">
+        เปิดลิงก์เพื่อให้คนอื่นดูราคาล่าสุดได้โดยไม่ต้องล็อกอิน เห็นเฉพาะหมวดและราคา ไม่เห็นชื่อร้านหรือบัญชีของคุณ
+      </p>
+      {code ? (
+        <div className="space-y-3">
+          <input readOnly value={url} onFocus={(e) => e.target.select()} className="!text-base sm:!text-sm" aria-label="ลิงก์หน้าแสดงราคา" />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="gold" onClick={copyLink} className="!py-1.5">{copiedLink ? <><Check size={16} />คัดลอกแล้ว</> : <><Copy size={16} />คัดลอกลิงก์</>}</Button>
+            <a href={url} target="_blank" rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium bg-ink-800 hover:bg-ink-700 text-slate-200 border border-bone/15 hover:border-bone/30 transition-all duration-200 active:scale-[.97]">
+              <ExternalLink size={16} />เปิดดู
+            </a>
+            <span className="flex-1" />
+            <Button variant="ghost" loading={busy} onClick={() => setConfirmRegen(true)} className="!py-1.5"><RefreshCw size={16} />สร้างลิงก์ใหม่</Button>
+            <Button variant="danger" loading={busy} onClick={() => change(false)} className="!py-1.5">ปิดลิงก์</Button>
+          </div>
+          <p className="text-[11px] text-slate-500">หน้านี้แสดงข้อมูลที่บันทึกแล้วล่าสุด ไอเทมที่ไม่มีชื่อหรือไม่มีราคาจะไม่แสดง</p>
+        </div>
+      ) : (
+        <Button variant="secondary" loading={busy} onClick={() => change(true)} className="w-full sm:w-auto"><Link2 size={16} />เปิดลิงก์แสดงราคา</Button>
+      )}
+      <Confirm
+        open={confirmRegen}
+        title="สร้างลิงก์ใหม่?"
+        body="ลิงก์เดิมที่เคยส่งไปแล้วจะใช้ไม่ได้อีก"
+        confirmLabel="สร้างลิงก์ใหม่"
+        onCancel={() => setConfirmRegen(false)}
+        onConfirm={() => { setConfirmRegen(false); change(true, true); }}
+      />
+    </Card>
+  );
+}
+
 export default function PriceBoard() {
-  const { data, error, loading, reload } = useAsync(() => api.priceBoardGet(), []);
+  const { data, error, loading, reload } = useAsync(async () => {
+    const [board, share] = await Promise.all([api.priceBoardGet(), api.priceShareGet()]);
+    return { board, shareCode: share.code };
+  }, []);
   if (loading) return <Spinner variant="pricelist" />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
-  return <Editor initial={data} />;
+  return <Editor initial={data.board} shareCode={data.shareCode} />;
 }

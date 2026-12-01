@@ -200,6 +200,31 @@ const H = {
     db.price_boards[a.user_id] = { sections, opts, updated_at };
     return { sections, opts, updated_at };
   },
+  // Opt-in public link (#/price/<code>) — mirrors worker price_share_get/set + price_public
+  price_share_get: (db, p, a) => ({ code: (db.price_shares || {})[a.user_id] || '' }),
+  price_share_set(db, p, a) {
+    db.price_shares ||= {};
+    if (!p.enabled) { delete db.price_shares[a.user_id]; return { code: '' }; }
+    if (db.price_shares[a.user_id] && !p.regenerate) return { code: db.price_shares[a.user_id] };
+    const bytes = new Uint8Array(16);
+    (globalThis.crypto || { getRandomValues: (b) => b.map(() => Math.floor(Math.random() * 256)) }).getRandomValues(bytes);
+    const code = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    db.price_shares[a.user_id] = code;
+    return { code };
+  },
+  price_public(db, p) {
+    const code = String(p.code || '').trim();
+    const nf = () => new E('ไม่พบหน้าราคานี้ หรือเจ้าของปิดการแสดงแล้ว', 'NOT_FOUND');
+    if (!/^[a-f0-9]{32}$/.test(code)) throw nf();
+    const uidFound = Object.keys(db.price_shares || {}).find((k) => db.price_shares[k] === code);
+    const owner = uidFound && db.users.find((u) => u.user_id === uidFound && u.status === 'active');
+    if (!owner) throw nf();
+    const row = (db.price_boards || {})[uidFound] || { sections: [], opts: null, updated_at: '' };
+    const sections = row.sections
+      .map((s) => ({ ...s, items: s.items.filter((it) => it.name && it.price) }))
+      .filter((s) => s.items.length);
+    return { sections, opts: row.opts || { comma: true, bullet: '▸', header: '', footer: '' }, updated_at: row.updated_at || '' };
+  },
 
   supplier_dashboard(db, p, a) {
     const counts = { STOCKED: 0, AVAILABLE: 0, RESERVED: 0, SOLD: 0, WITHDRAWN: 0 };
@@ -699,11 +724,12 @@ const H = {
 const ROLES = {
   me: ['admin', 'supplier'], change_password: ['admin', 'supplier'], master_items: ['admin', 'supplier'], variants: ['admin', 'supplier'],
   price_board_get: ['admin', 'supplier'], price_board_save: ['admin', 'supplier'],
+  price_share_get: ['admin', 'supplier'], price_share_set: ['admin', 'supplier'],
   supplier_dashboard: ['supplier'], add_stock: ['supplier'], my_stock: ['supplier'], withdraw: ['supplier'], enqueue: ['supplier'], unqueue: ['supplier'],
   update_stock_price: ['admin', 'supplier']
 };
 
-const PUBLIC_ACTIONS = new Set(['login', 'public_catalog']);
+const PUBLIC_ACTIONS = new Set(['login', 'public_catalog', 'price_public']);
 
 export async function mockCall({ action, payload, token }) {
   await delay();
